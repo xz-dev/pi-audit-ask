@@ -344,7 +344,8 @@ const toggleCollapsedHandler: Handler<"toggle_collapsed"> = (s, _a, _c) => ({
 });
 
 const previewScrollHandler: Handler<"preview_scroll"> = (state, action, _ctx) => {
-	const next = Math.max(0, Math.min(PREVIEW_SCROLL_MAX, state.previewScroll + action.delta));
+	const from = action.from ?? state.previewScroll;
+	const next = Math.max(0, Math.min(action.max ?? PREVIEW_SCROLL_MAX, from + action.delta));
 	if (next === state.previewScroll) return { state, effects: [] };
 	return { state: { ...state, previewScroll: next }, effects: [] };
 };

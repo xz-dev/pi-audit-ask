@@ -1177,6 +1177,7 @@ describe("routeKey — preview scroll keys", () => {
 		expect(routeKey(BYTE_PAGEDOWN, makeState({ previewScroll: 8 }), makeRuntime({ previewMaxScroll: 12 }))).toEqual({
 			kind: "preview_scroll",
 			delta: 4,
+			max: 12,
 		});
 	});
 
@@ -1199,7 +1200,7 @@ describe("routeKey — preview scroll keys", () => {
 		expect(routeKey(BYTE_PAGEDOWN, makeState(), runtime)).toEqual({ kind: "ignore" });
 	});
 
-	it("'off' disables the direction entirely", () => {
+	it("'off' disables the configured direction's keyboard shortcut", () => {
 		const runtime = makeRuntime({ previewScrollDownKey: "off" });
 		expect(routeKey(BYTE_PAGEDOWN, makeState(), runtime)).toEqual({ kind: "ignore" });
 		// The other direction still works.

@@ -686,3 +686,11 @@ describe("reduce — global note at the Submit-tab pseudo-index", () => {
 		expect(s.notesDraft).toBe("keep me");
 	});
 });
+
+describe("reduce — preview_scroll", () => {
+	it("caps an unmeasured preview at 1000 but obeys a higher measured bound", () => {
+		const state = makeState({ previewScroll: 995 });
+		expect(reduce(state, { kind: "preview_scroll", delta: 10 }, makeCtx()).state.previewScroll).toBe(1000);
+		expect(reduce(state, { kind: "preview_scroll", delta: 10, max: 1003 }, makeCtx()).state.previewScroll).toBe(1003);
+	});
+});

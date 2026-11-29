@@ -1,13 +1,14 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { Editor, OverlayHandle, TUI } from "@earendil-works/pi-tui";
+import type { Editor, OverlayHandle, TUI, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { COLLAPSE_KEY_OFF, formatKeySpecForDisplay } from "../config.ts";
 import type { QuestionData, QuestionnaireResult, QuestionParams } from "../tool/types.ts";
 import type { WrappingSelectItem } from "../view/components/wrapping-select.ts";
 import { COLLAPSED_HINT_TEMPLATE, HINT_PART_CANCEL, KEY_PLACEHOLDER } from "../view/dialog-builder.ts";
+import { hitTestPreviewClickZone, type PreviewClickZone } from "../view/preview-click-zones.ts";
 import type { QuestionnairePropsAdapter } from "../view/props-adapter.ts";
 import { buildQuestionnaire, type QuestionnaireBuilt } from "./build-questionnaire.ts";
 import { t } from "./i18n-bridge.ts";
-import { type QuestionnaireAction, routeKey } from "./key-router.ts";
+import { type QuestionnaireAction, PREVIEW_SCROLL_STEP, routeKey } from "./key-router.ts";
 import type { QuestionnaireRuntime, QuestionnaireState } from "./state.ts";
 import { type ApplyContext, type Effect, reduce } from "./state-reducer.ts";
 
@@ -44,6 +45,8 @@ export interface QuestionnaireSessionComponent {
 	render(width: number): string[];
 	invalidate(): void;
 	handleInput(data: string): void;
+	/** Normalized mouse input (mouse-capable hosts only — pi-tui dispatches nothing in hosts without mouse support). */
+	handleMouse?(event: TuiMouseEvent): TuiMouseEventResult | undefined;
 }
 
 function initialState(): QuestionnaireState {
@@ -97,6 +100,13 @@ export class QuestionnaireSession {
 
 	private readonly tui: QuestionnaireSessionConfig["tui"];
 	private readonly done: QuestionnaireSessionConfig["done"];
+	/**
+	 * Preview scroll click zones of the most recently rendered frame, in the
+	 * component's own row/column space (recomputed by `render`). Empty whenever
+	 * the frame shows no scroll indicator — collapsed, input mode, multiSelect,
+	 * a fitting preview — so stale zones can never outlive their border rows.
+	 */
+	private clickZones: readonly PreviewClickZone[] = [];
 	readonly component: QuestionnaireSessionComponent;
 
 	constructor(config: QuestionnaireSessionConfig) {
@@ -123,8 +133,14 @@ export class QuestionnaireSession {
 			getCurrentTab: () => this.state.currentTab,
 			collapseKey: this.collapseKey,
 			notesKey: this.notesKey,
-			previewScrollUpLabel: formatKeySpecForDisplay(this.previewScrollUpKey),
-			previewScrollDownLabel: formatKeySpecForDisplay(this.previewScrollDownKey),
+			previewScrollUpLabel:
+				this.previewScrollUpKey === COLLAPSE_KEY_OFF
+					? null
+					: formatKeySpecForDisplay(this.previewScrollUpKey),
+			previewScrollDownLabel:
+				this.previewScrollDownKey === COLLAPSE_KEY_OFF
+					? null
+					: formatKeySpecForDisplay(this.previewScrollDownKey),
 			rowBudget: config.rowBudget,
 		});
 
@@ -139,10 +155,42 @@ export class QuestionnaireSession {
 	private assembleComponent(built: QuestionnaireBuilt, theme: Theme): QuestionnaireSessionComponent {
 		const collapsedRender = this.buildCollapsedRender(theme);
 		return {
-			render: (width) => (this.state.collapsed ? collapsedRender(width) : built.render(width)),
+			render: (width) => {
+				if (this.state.collapsed) {
+					this.clickZones = [];
+					return collapsedRender(width);
+				}
+				const { lines, clickZones } = built.render(width);
+				this.clickZones = clickZones;
+				return lines;
+			},
 			invalidate: built.invalidate,
 			handleInput: (data) => this.dispatch(data),
+			handleMouse: (event) => this.handleMouse(event),
 		};
+	}
+
+	/**
+	 * Preview scroll by mouse (OpenSpec `preview-scroll`): a primary-button click inside
+	 * a border-row click zone scrolls the active preview through the same `preview_scroll`
+	 * reducer action as the keyboard bindings, so selection, focus, drafts and the
+	 * transcript are untouched. Anything else — other buttons, presses, drags, wheel,
+	 * clicks outside the zones — passes through unhandled, keeping pi-tui's default
+	 * behavior (text selection, transcript wheel scroll) intact.
+	 */
+	private handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (event.type !== "click" || event.button !== "left") return undefined;
+		if (this.inputEditorOpen) return undefined;
+		const zone = hitTestPreviewClickZone(this.clickZones, event.x, event.y);
+		if (!zone) return undefined;
+		// A hit identifies the active pane of this frame. Step from what was drawn, not the
+		// potentially larger state offset left over after resizing and reflowing the preview.
+		const max = this.viewAdapter.lastRenderedPreviewTotalHidden(this.state.currentTab);
+		const from = this.viewAdapter.lastRenderedPreviewScroll(this.state.currentTab);
+		if (max === undefined || from === undefined) return undefined;
+		const delta = zone.direction === "up" ? -PREVIEW_SCROLL_STEP : PREVIEW_SCROLL_STEP;
+		this.commit({ kind: "preview_scroll", delta, from, max });
+		return { handled: true };
 	}
 
 	/**
@@ -178,8 +226,17 @@ export class QuestionnaireSession {
 	}
 
 	private commit(action: QuestionnaireAction): void {
-		const result = reduce(this.state, action, this.applyContext());
+		const previous = this.state;
+		const result = reduce(previous, action, this.applyContext());
 		this.state = result.state;
+		if (
+			previous.currentTab !== this.state.currentTab ||
+			previous.optionIndex !== this.state.optionIndex ||
+			previous.notesVisible !== this.state.notesVisible ||
+			previous.collapsed !== this.state.collapsed
+		) {
+			this.clickZones = [];
+		}
 		for (const effect of result.effects) this.runEffect(effect);
 		this.state = this.mirrorNotesDraft(this.state);
 		this.viewAdapter.apply(this.state);

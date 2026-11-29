@@ -1,6 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { QuestionData } from "../../../tool/types.ts";
+import { offsetPreviewClickZones, type PreviewClickZone } from "../../preview-click-zones.ts";
 import { windowLines } from "../../scroll-window.ts";
 import type { StatefulView } from "../../stateful-view.ts";
 import type { OptionListView } from "../option-list-view.ts";
@@ -16,6 +17,12 @@ import {
 
 /** Smallest preview box worth showing: top border, one content line, bottom border. */
 const MIN_BOX_ROWS = 3;
+
+interface PreviewPaneLayout {
+	lines: string[];
+	focus: [number, number] | undefined;
+	clickZones: PreviewClickZone[];
+}
 
 // ----- Re-exports for test imports — keep `./preview-pane.js` as the public surface -----
 export {
@@ -103,16 +110,10 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 	 * option, and the preview box shrinks but always closes (#210).
 	 */
 	private rowAllowance: number | undefined;
-	/**
-	 * Render-report channel for scroll de-accumulation: after every preview render,
-	 * `lastRenderedScroll` holds the offset the preview block actually used (clamped)
-	 * and `renderedScrollForIndex` the option index that offset belongs to. The session
-	 * re-syncs its canonical `previewScroll` to this pair before each key dispatch, so
-	 * PageDown/PageUp overscroll past the end can never accumulate phantom rows.
-	 */
+	/** Preview geometry and scroll measurements from the actual render, not a height probe. */
+	lastClickZones: PreviewClickZone[] = [];
 	lastRenderedScroll = 0;
 	renderedScrollForIndex = -1;
-	/** Total overflow rows of the last rendered preview (see PreviewBlockRenderer.lastTotalHidden). */
 	lastTotalHidden = 0;
 	/**
 	 * Cross-tab max left-width getter. Set exactly once by `buildQuestionnaire.injectGlobalLeftWidth`
@@ -164,6 +165,7 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 	}
 
 	private clearScrollReport(): void {
+		this.lastClickZones = [];
 		this.lastRenderedScroll = 0;
 		this.renderedScrollForIndex = -1;
 		this.lastTotalHidden = 0;
@@ -194,9 +196,10 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 			return this.optionListView.render(width);
 		}
 
-		const out = this.layout(width).lines;
+		const { lines, clickZones } = this.layout(width);
+		this.lastClickZones = clickZones;
 		this.captureScrollReport();
-		return out;
+		return lines;
 	}
 
 	/**
@@ -204,7 +207,7 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 	 * returned focus range is in the same row coordinates as `lines`, so `render`,
 	 * `focusedItemRowRange` and `naturalHeight` agree by construction.
 	 */
-	private layout(width: number): { lines: string[]; focus: [number, number] | undefined } {
+	private layout(width: number): PreviewPaneLayout {
 		const mode = decideLayout(this.getTerminalWidth(), width);
 		return mode === "side-by-side" ? this.layoutSideBySide(width, mode) : this.layoutStacked(width, mode);
 	}
@@ -218,7 +221,7 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 	private layoutStacked(
 		width: number,
 		mode: PreviewLayoutMode,
-	): { lines: string[]; focus: [number, number] | undefined } {
+	): PreviewPaneLayout {
 		const { selectedIndex } = this.props;
 		const affordance = this.notesAffordance();
 		const options = this.optionListView.render(width);
@@ -228,13 +231,11 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 		const fullBlock = this.previewBlock.blockHeight(width, selectedIndex, mode);
 		const scroll = this.props.previewScroll ?? 0;
 		if (allowance === undefined || options.length + STACKED_GAP_ROWS + fullBlock <= allowance) {
+			const block = this.previewBlock.renderBlock(width, selectedIndex, mode, affordance, undefined, scroll);
 			return {
-				lines: [
-					...options,
-					...gap,
-					...this.previewBlock.renderBlock(width, selectedIndex, mode, affordance, undefined, scroll),
-				],
+				lines: [...options, ...gap, ...block],
 				focus,
+				clickZones: offsetPreviewClickZones(this.previewBlock.lastClickZones, options.length + gap.length),
 			};
 		}
 		// Prefer keeping a row either side of the focused option for the overflow arrows; give
@@ -250,6 +251,7 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 		return {
 			lines: block.length > 0 ? [...windowed.lines, ...gap, ...block] : windowed.lines,
 			focus: windowed.focus,
+			clickZones: offsetPreviewClickZones(this.previewBlock.lastClickZones, windowed.lines.length + gap.length),
 		};
 	}
 
@@ -261,7 +263,7 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 	private layoutSideBySide(
 		width: number,
 		mode: PreviewLayoutMode,
-	): { lines: string[]; focus: [number, number] | undefined } {
+	): PreviewPaneLayout {
 		const adaptiveLeft = this.getAdaptiveLeft(width);
 		const { leftWidth, rightWidth, gap } = columnWidths(width, adaptiveLeft);
 		const allowance = this.rowAllowance;
@@ -277,7 +279,7 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 						this.optionListView.focusedItemRowRange(leftWidth),
 						this.theme,
 					);
-		const rightLines = this.renderPaddedPreviewLines(rightWidth, mode, allowance);
+		const { lines: rightLines, clickZones } = this.renderPaddedPreviewLines(rightWidth, mode, allowance);
 		const rows = Math.max(left.lines.length, rightLines.length);
 		const gapStr = " ".repeat(gap);
 		const out: string[] = [];
@@ -289,7 +291,11 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 			const joined = `${leftClamped}${leftPad}${gapStr}${rightRaw}`;
 			out.push(truncateToWidth(joined, width, ""));
 		}
-		return { lines: out, focus: left.focus };
+		return {
+			lines: out,
+			focus: left.focus,
+			clickZones: offsetPreviewClickZones(clickZones, 0, leftWidth + gap),
+		};
 	}
 
 	focusedItemRowRange(width: number): [number, number] {
@@ -340,7 +346,11 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 		return this.rowAllowance === undefined ? max : Math.min(max, this.rowAllowance);
 	}
 
-	private renderPaddedPreviewLines(colWidth: number, mode: PreviewLayoutMode, maxRows: number | undefined): string[] {
+	private renderPaddedPreviewLines(
+		colWidth: number,
+		mode: PreviewLayoutMode,
+		maxRows: number | undefined,
+	): { lines: string[]; clickZones: PreviewClickZone[] } {
 		const inner = Math.max(1, colWidth - PREVIEW_PADDING_LEFT);
 		const contentLines = this.previewBlock.renderBlock(
 			inner,
@@ -352,12 +362,13 @@ export class PreviewPane implements StatefulView<PreviewPaneProps>, Component {
 		);
 		const boxWidth = Math.max(1, visibleWidth(contentLines[0] ?? ""));
 		const boxAlignedPad = Math.max(PREVIEW_PADDING_LEFT, colWidth - boxWidth);
-		return contentLines.map((line) => {
+		const lines = contentLines.map((line) => {
 			if (line === "") return "";
 			// A line wider than the box (a long-locale notes affordance) slides left to
 			// stay fully visible; truncation engages only when the column itself runs out.
 			const pad = Math.max(PREVIEW_PADDING_LEFT, Math.min(boxAlignedPad, colWidth - visibleWidth(line)));
 			return `${" ".repeat(pad)}${truncateToWidth(line, colWidth - pad, "")}`;
 		});
+		return { lines, clickZones: offsetPreviewClickZones(this.previewBlock.lastClickZones, 0, boxAlignedPad) };
 	}
 }

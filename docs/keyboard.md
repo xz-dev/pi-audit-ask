@@ -143,11 +143,18 @@ When the focused option's preview is taller than its height budget (see `MAX_PRE
 in `view/components/preview/markdown-content-cache.ts`), the box body scrolls instead of
 just hiding the tail: `PageDown` scrolls down, `PageUp` scrolls up, and the scroll position
 resets whenever you move to another option, switch tabs, or open the notes editor.
-The bottom border doubles as the scroll indicator:
+The box borders double as the scroll indicators — and as click targets:
 
-- ` ✂ N lines hidden · PgDn ▼ ` — at the top, more content below
-- ` ▲ PgUp · N lines hidden ` — at the bottom, more content above
-- ` ▲ N lines hidden · PgUp/PgDn ▼ ` — mid-scroll, content in both directions
+- ` ▼ N lines hidden · click or PageDown ` — bottom border, more content below
+- ` ▲ N lines hidden · click or PageUp ` — top border, more content above
+
+In a mouse-capable terminal UI (Pi's fullscreen mode), a primary-button click on the
+top border row scrolls the preview up and a click on the bottom border row scrolls it
+down — the same step as the key, with the same bounds. Clicking never selects an answer,
+submits, moves the option focus or scrolls the terminal transcript, and a border whose
+edge is reached is plain (no arrow, no click target). The dialog never enables or
+disables terminal mouse reporting itself: where the host delivers no mouse events the
+borders are inert and the keys remain the way to scroll.
 
 `↑`/`↓` keep their option-navigation meaning while a preview is focused; only `PageUp`/
 `PageDown` move inside the preview. The same scrolling applies in both the side-by-side
@@ -157,8 +164,8 @@ The scroll keys are configurable via `previewScrollUpKey` and `previewScrollDown
 `~/.config/pi/rpiv-ask-user-question.json` (or the project-local equivalent), using the
 same key-spec format as `collapseKey` — e.g. `"ctrl+u"` / `"ctrl+d"` for a vi-style
 binding, or `"alt+k"` / `"alt+j"`. Each replaces its respective PageUp/PageDown default;
-pass `"off"` to disable that direction entirely. The bottom-border indicator reflects
-the configured key names.
+pass `"off"` to disable that shortcut without disabling the click target. The border
+shows only `click` for a direction whose key is off.
 
 ## Layout
 

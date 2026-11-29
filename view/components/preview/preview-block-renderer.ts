@@ -4,6 +4,7 @@ import { DEFAULT_NOTES_KEY, formatNotesKeyForDisplay } from "../../../config.ts"
 import { t } from "../../../state/i18n-bridge.ts";
 import type { QuestionData } from "../../../tool/types.ts";
 import { KEY_PLACEHOLDER } from "../../dialog-copy.ts";
+import type { PreviewClickZone } from "../../preview-click-zones.ts";
 import {
 	MAX_PREVIEW_HEIGHT_SIDE_BY_SIDE,
 	MAX_PREVIEW_HEIGHT_STACKED,
@@ -82,10 +83,10 @@ export interface PreviewBlockRendererConfig {
 	markdownTheme: MarkdownTheme;
 	/** Resolved notes key (`resolveNotesKey` output), named by the affordance. */
 	notesKey: string;
-	/** Display label for the preview-scroll-up key (e.g. `"PgUp"`, `"Ctrl+U"`). */
-	scrollUpLabel?: string;
+	/** Display label for the preview-scroll-up key (e.g. `"PgUp"`, `"Ctrl+U"`); null hides the key. */
+	scrollUpLabel?: string | null;
 	/** Display label for the preview-scroll-down key. */
-	scrollDownLabel?: string;
+	scrollDownLabel?: string | null;
 }
 
 /**
@@ -102,8 +103,8 @@ export class PreviewBlockRenderer {
 	private readonly theme: Theme;
 	private readonly cache: MarkdownContentCache;
 	private readonly notesKey: string;
-	private readonly scrollUpLabel: string | undefined;
-	private readonly scrollDownLabel: string | undefined;
+	private readonly scrollUpLabel: string | null | undefined;
+	private readonly scrollDownLabel: string | null | undefined;
 	/**
 	 * The scroll offset most recently used by `renderBlock` after clamping to the real
 	 * overflow (0 when the last render had no overflow). Read by `PreviewPane` so the
@@ -116,6 +117,7 @@ export class PreviewBlockRenderer {
 	 * so PageDown can clamp to the real scrollable range (no phantom overscroll).
 	 */
 	lastTotalHidden = 0;
+	lastClickZones: PreviewClickZone[] = [];
 
 	constructor(config: PreviewBlockRendererConfig) {
 		this.theme = config.theme;
@@ -171,7 +173,12 @@ export class PreviewBlockRenderer {
 		const maxInnerWidth = innerWidthFor(width);
 		const raw = this.cache.bodyFor(optionIndex, maxInnerWidth);
 		const fit = fitBlock(raw.length, mode, maxRows);
-		if (!fit) return [];
+		this.lastClickZones = [];
+		if (!fit) {
+			this.lastClampedScroll = 0;
+			this.lastTotalHidden = 0;
+			return [];
+		}
 		const totalHidden = Math.max(0, raw.length - fit.contentRows);
 		const offset = totalHidden > 0 ? Math.max(0, Math.min(scrollOffset, totalHidden)) : 0;
 		this.lastClampedScroll = offset;
@@ -187,6 +194,7 @@ export class PreviewBlockRenderer {
 			down: canDown,
 			upLabel: this.scrollUpLabel,
 			downLabel: this.scrollDownLabel,
+			reportClickZone: (zone) => this.lastClickZones.push(zone),
 		});
 		if (!fit.affordance) return boxedLines;
 
