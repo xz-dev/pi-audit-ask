@@ -98,10 +98,12 @@ export function renderAskResult(
 	options: { expanded: boolean; isError: boolean },
 	state?: AskRenderState,
 ): Component {
-	const details = isQuestionnaireResult(result.details) ? result.details : undefined;
+	const raw = result.details;
+	const details = isQuestionnaireResult(raw) ? raw : undefined;
 	const original = recordedQuestions(args);
-	const presented = details?.presentedQuestions;
-	const questions = presented === undefined ? original : presentedRows(presented, original);
+	const questions = raw && typeof raw === "object" && "presentedQuestions" in raw
+		? presentedRows(raw.presentedQuestions, original)
+		: original;
 	// The deferred title follows the presentation record in every outcome, errors
 	// included: a legacy receipt carries no record and keeps its original headers
 	// above the error, while a failure or early cancellation recorded after the audit
@@ -114,7 +116,7 @@ export function renderAskResult(
 	if (details.cancelled) {
 		return new WidthLines(() => [theme.fg("dim", `✗ ${t("transcript.no_answer", "no answer")}`)]);
 	}
-	if (presented !== undefined && !questions.length) {
+	if (details.presentedQuestions !== undefined && !questions.length) {
 		return new WidthLines(() => [theme.fg("dim", t("transcript.no_questions", "no questions to ask"))]);
 	}
 	return new WidthLines((width) =>
@@ -137,7 +139,7 @@ function singleLines(
 	// fallback only applies when no question row exists at all (unreadable legacy
 	// arguments), where there is no index to join on and nothing was filtered.
 	const answer = question
-		? details.answers.find((a) => a.questionIndex === question.originalIndex)
+		? details.answers.find((a) => a?.questionIndex === question.originalIndex)
 		: details.answers[0];
 	const lines = hanging(`${theme.fg("success", "✓")} `, answerText(answer, theme), width);
 	lines.push(...detailLines(answer, expanded ? question?.question : undefined, INDENT, theme, width));
@@ -154,7 +156,7 @@ function tableLines(
 	const headerWidth = Math.max(...questions.map((q) => visibleWidth(q.header)));
 	const answerIndent = " ".repeat(INDENT.length + headerWidth + COLUMN_GAP.length);
 	const lines = questions.flatMap((q) => {
-		const answer = details.answers.find((a) => a.questionIndex === q.originalIndex);
+		const answer = details.answers.find((a) => a?.questionIndex === q.originalIndex);
 		const header = q.header + " ".repeat(headerWidth - visibleWidth(q.header));
 		const row = hanging(`${INDENT}${theme.fg("muted", header)}${COLUMN_GAP}`, answerText(answer, theme), width);
 		return [...row, ...detailLines(answer, expanded ? q.question : undefined, answerIndent, theme, width)];

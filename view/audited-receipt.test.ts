@@ -38,6 +38,17 @@ function persisted<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
+it('keeps the recorded presentation when the outer answer list is damaged', () => {
+  const row = replay(persisted({ answers: null, cancelled: true, presentedQuestions: [] }));
+  expect(row.call).toBe('Ask');
+});
+
+it.each([1, 2])('ignores null answers while replaying %i presented rows', (count) => {
+  const presentedQuestions = args.questions.slice(-count).map(({ question }, i) => ({ originalIndex: 2 - count + i, question }));
+  const row = replay(persisted({ answers: [null], cancelled: false, presentedQuestions }));
+  expect(row.receipt.match(/not answered/g)).toHaveLength(count);
+});
+
 it('reveals only presented headers and maps answers by original index, including on replay', () => {
   const details = { answers: [answer], cancelled: false, presentedQuestions: [{ originalIndex: 1, question: 'Needed now: Public?' }] };
   for (const entry of [details, persisted(details)]) {
