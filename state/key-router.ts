@@ -36,9 +36,7 @@ function matchesNotesKey(data: string, notesKey: unknown): boolean {
 export const PREVIEW_SCROLL_STEP = 10;
 
 /**
- * Guard against unbounded growth when the target preview has no overflow the reducer
- * can observe (pure state machine — no render metrics). The view clamps to the real
- * content length; this cap only keeps the state value sane.
+ * Guard against unbounded growth before the focused preview has been measured.
  */
 export const PREVIEW_SCROLL_MAX = 1000;
 
@@ -62,10 +60,10 @@ export type QuestionnaireAction =
 	| { kind: "toggle_collapsed" }
 	/**
 	 * Scroll the focused option's preview by `delta` rows (PageUp/PageDown). Routed only
-	 * on question tabs where the focused row is a preview-bearing option; the reducer
-	 * clamps at 0 and the view layer clamps to the real overflow.
+	 * on single-select question tabs. `max` is the measured overflow, when known;
+	 * mouse clicks pass `from`, the offset on the frame that was clicked.
 	 */
-	| { kind: "preview_scroll"; delta: number }
+	| { kind: "preview_scroll"; delta: number; max?: number; from?: number }
 	| { kind: "ignore" };
 
 export interface QuestionnaireKeybindings {
@@ -435,23 +433,21 @@ export function routeKey(data: string, state: QuestionnaireState, runtime: Quest
 	if (!q.multiSelect) {
 		const upSpec = typeof runtime.previewScrollUpKey === "string" ? runtime.previewScrollUpKey : "pageup";
 		const downSpec = typeof runtime.previewScrollDownKey === "string" ? runtime.previewScrollDownKey : "pagedown";
+		const max = runtime.previewMaxScroll;
 		if (upSpec !== "off" && matchesKey(data, upSpec as Parameters<typeof matchesKey>[1])) {
-			// State only ever decreases toward 0 (clamped by the reducer), so scroll-up can
-			// never overscroll — a plain step is enough.
-			return { kind: "preview_scroll", delta: -PREVIEW_SCROLL_STEP };
+			return { kind: "preview_scroll", delta: -PREVIEW_SCROLL_STEP, max };
 		}
 		if (downSpec !== "off" && matchesKey(data, downSpec as Parameters<typeof matchesKey>[1])) {
 			// Snap to the rendered bottom: when the last frame reported the focused preview’s
 			// total overflow, step at most that far past the current offset. Reaching the end
 			// swallows further scroll-down presses (delta <= 0), so no phantom rows accumulate
 			// and the next scroll-up responds immediately.
-			const max = runtime.previewMaxScroll;
 			const delta =
 				max === undefined
 					? PREVIEW_SCROLL_STEP
 					: Math.min(PREVIEW_SCROLL_STEP, Math.max(0, max - state.previewScroll));
 			if (delta <= 0) return { kind: "ignore" };
-			return { kind: "preview_scroll", delta };
+			return { kind: "preview_scroll", delta, max };
 		}
 	}
 

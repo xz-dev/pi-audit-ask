@@ -83,6 +83,7 @@
 		"view/components/wrapping-select.ts",
 		"view/dialog-builder.ts",
 		"view/dialog-copy.ts",
+		"view/preview-click-zones.ts",
 		"view/props-adapter.ts",
 		"view/scroll-window.ts",
 		"view/stateful-view.ts",

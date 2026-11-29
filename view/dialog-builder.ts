@@ -4,6 +4,7 @@ import type { QuestionnaireState } from "../state/state.ts";
 import type { QuestionData } from "../tool/types.ts";
 import type { PreviewPaneProps } from "./components/preview/preview-pane.ts";
 import type { TabBar } from "./components/tab-bar.ts";
+import { offsetPreviewClickZones, type PreviewClickZone } from "./preview-click-zones.ts";
 import { computeScrollStart, decorateOverflow } from "./scroll-window.ts";
 import type { StatefulView } from "./stateful-view.ts";
 import type { TabComponents } from "./tab-components.ts";
@@ -110,6 +111,7 @@ export class DialogView implements StatefulView<DialogProps> {
 	private readonly questionStrategy: TabContentStrategy;
 	private readonly submitStrategy: TabContentStrategy | undefined;
 	private readonly maxFooterRowCount: number;
+	lastPreviewClickZones: PreviewClickZone[] = [];
 
 	constructor(config: DialogConfig, initialProps: DialogProps) {
 		this.config = config;
@@ -149,6 +151,7 @@ export class DialogView implements StatefulView<DialogProps> {
 	invalidate(): void {}
 
 	render(width: number): string[] {
+		this.lastPreviewClickZones = [];
 		const state = this.liveProps.state;
 		const onSubmit = this.config.isMulti && state.currentTab === this.config.questions.length;
 		const strategy = onSubmit && this.submitStrategy ? this.submitStrategy : this.questionStrategy;
@@ -170,7 +173,11 @@ export class DialogView implements StatefulView<DialogProps> {
 		);
 
 		// Build container WITHOUT residual spacer — spacer handled below based on overflow.
-		const natural = this.buildContainerFromStrategy(strategy, headingRowCache).render(width);
+		const body = strategy.bodyComponent(state);
+		const natural = this.buildContainerFromStrategy(strategy, headingRowCache, body).render(width);
+		const preview = this.config.tabsByIndex[state.currentTab]?.preview;
+		const naturalZones =
+			body === preview ? offsetPreviewClickZones(preview.lastClickZones ?? [], topFixed + headingHeight) : [];
 
 		// Residual spacer: equalizes total height across tabs (only needed when no overflow).
 		// Resting mid rows (a question's saved-note row, #197) come out of the spacer's slack,
@@ -190,6 +197,7 @@ export class DialogView implements StatefulView<DialogProps> {
 		// padding overflows, clamp it rather than entering the scroll partition, which assumes
 		// the middle region itself is longer than the window (#260).
 		if (natural.length <= termRows) {
+			this.lastPreviewClickZones = naturalZones;
 			return renderFitsTerminal(natural, Math.min(spacerRows, termRows - natural.length));
 		}
 
@@ -215,7 +223,8 @@ export class DialogView implements StatefulView<DialogProps> {
 			? this.notesFocusRange(natural.slice(top, top + middleRows), strategy, width, windowRows)
 			: offsetRange(strategy.focusedItemRowRange(width, state), rowsBeforeBody);
 		const scrollStart = computeScrollStart(focusedRange, 0, windowRows, middleRows);
-		const scrollableMiddle = natural.slice(top + scrollStart, top + scrollStart + windowRows);
+		const middleStart = top + scrollStart;
+		const scrollableMiddle = natural.slice(middleStart, middleStart + windowRows);
 		const focusedInWindow = offsetRange(focusedRange, -scrollStart);
 		decorateOverflow(
 			scrollableMiddle,
@@ -225,6 +234,14 @@ export class DialogView implements StatefulView<DialogProps> {
 			focusedInWindow,
 		);
 
+		// Preview controls are in the middle; don't retain ones clipped or replaced by an overflow marker.
+		this.lastPreviewClickZones = offsetPreviewClickZones(
+			naturalZones.filter(({ row }) => {
+				const rowInWindow = row - middleStart;
+				return rowInWindow >= 0 && rowInWindow < windowRows && scrollableMiddle[rowInWindow] === natural[row];
+			}),
+			-scrollStart,
+		);
 		const result = [...natural.slice(0, top), ...scrollableMiddle, ...natural.slice(natural.length - bottomFixed)];
 		// Safety: never exceed terminal rows (covers the availableMiddle === 0 case
 		// where topFixed + bottomFixed > termRows).
@@ -270,7 +287,11 @@ export class DialogView implements StatefulView<DialogProps> {
 		}
 	}
 
-	private buildContainerFromStrategy(strategy: TabContentStrategy, headingRowCache: Component[]): Container {
+	private buildContainerFromStrategy(
+		strategy: TabContentStrategy,
+		headingRowCache: Component[],
+		body: Component,
+	): Container {
 		const { theme, isMulti, tabBar } = this.config;
 		const state = this.liveProps.state;
 		const container = new Container();
@@ -281,7 +302,7 @@ export class DialogView implements StatefulView<DialogProps> {
 		container.addChild(new Spacer(1));
 
 		for (const c of headingRowCache) container.addChild(c);
-		container.addChild(strategy.bodyComponent(state));
+		container.addChild(body);
 		container.addChild(new Spacer(1));
 		for (const c of strategy.midRows(state)) container.addChild(c);
 

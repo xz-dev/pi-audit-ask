@@ -1,4 +1,5 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { PreviewClickZone } from "../../preview-click-zones.ts";
 
 const ANSI_SGR_RE = /\x1b\[[0-9;]*m/g;
 const ANSI_OSC8_RE = /\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g;
@@ -27,59 +28,58 @@ export function stripFenceMarkers(lines: readonly string[]): string[] {
 }
 
 /**
- * Wraps `lines` in a 4-sided ASCII border with 1 col of inner horizontal padding.
- * Layout per content row: `│` + ` ` + content padded to `contentInner` + ` ` + `│`,
- * where `contentInner = width - BORDER_HORIZONTAL_OVERHEAD - 2 * BORDER_INNER_PADDING_HORIZONTAL`.
- * Top/bottom dash runs span corner-to-corner (`width - BORDER_HORIZONTAL_OVERHEAD`). When
- * `hidden > 0`, the bottom-row dash run is replaced with a scroll indicator
- * (` ✂ ── N lines hidden ── ` was the original no-scroll form). `scroll.up` / `scroll.down`
- * report whether more content exists above / below the current scroll window, and the
- * indicator names the key that moves there (corners stay). Oversized indicators are
- * truncated to the dash span with a trailing `…` rather than breaking the frame.
+ * Center `indicator` in a border row's dash span, truncating oversized text with a
+ * trailing ellipsis rather than breaking the frame. No indicator → plain dashes.
  */
+function borderRowDashSpan(dashSpan: number, indicator: string | undefined): string {
+	if (indicator === undefined) return repeatDash(dashSpan);
+	const space = dashSpan - visibleWidth(indicator);
+	if (space < 0) return truncateToWidth(indicator, dashSpan, "…", true);
+	const leftFill = "─".repeat(Math.max(0, Math.floor(space / 2)));
+	const rightFill = "─".repeat(Math.max(0, space - leftFill.length));
+	return `${leftFill}${indicator}${rightFill}`;
+}
+
+function scrollIndicator(arrow: string, hidden: number, label: string | null | undefined, defaultLabel: string): string {
+	return ` ${arrow} ${hidden} lines hidden · click${label === null ? "" : ` or ${label ?? defaultLabel}`} `;
+}
+
+/** Render the box and report the actual border rows that carry scroll controls. */
 export function renderBorderedBox(
 	lines: readonly string[],
 	width: number,
 	colorFn: (s: string) => string,
 	hidden = 0,
-	scroll?: { up: boolean; down: boolean; upLabel?: string; downLabel?: string },
+	scroll?: {
+		up: boolean;
+		down: boolean;
+		upLabel?: string | null;
+		downLabel?: string | null;
+		reportClickZone?: (zone: PreviewClickZone) => void;
+	},
 ): string[] {
 	const dashSpan = Math.max(1, width - BORDER_HORIZONTAL_OVERHEAD);
 	const contentInner = Math.max(1, dashSpan - 2 * BORDER_INNER_PADDING_HORIZONTAL);
 	const pad = " ".repeat(BORDER_INNER_PADDING_HORIZONTAL);
-	const top = colorFn(`┌${"─".repeat(dashSpan)}┐`);
-	const out: string[] = [top];
+	const up = hidden > 0 && scroll?.up === true;
+	const down = hidden > 0 && scroll?.down === true;
+	const upIndicator = up ? scrollIndicator("▲", hidden, scroll.upLabel, "PgUp") : undefined;
+	const out = [colorFn(`┌${borderRowDashSpan(dashSpan, upIndicator)}┐`)];
 	for (const line of lines) {
 		const padded = truncateToWidth(line, contentInner, "", true);
 		out.push(`${colorFn("│")}${pad}${padded}${pad}${colorFn("│")}`);
 	}
-	if (hidden > 0) {
-		// No scroll info → pre-scroll ✂ marker (pure truncation indicator). With scroll info,
-		// the indicator names the key that moves toward remaining content in each direction.
-		// `upLabel`/`downLabel` override the default PgUp/PgDn copy when the user configures
-		// `previewScrollUpKey`/`previewScrollDownKey` to a different spec.
-		const up = scroll?.up === true;
-		const down = scroll?.down === true;
-		const upLabel = scroll?.upLabel ?? "PgUp";
-		const downLabel = scroll?.downLabel ?? "PgDn";
-		const indicator =
-			scroll === undefined
-				? ` ✂ ── ${hidden} lines hidden ── `
-				: up && down
-					? ` ▲ ${hidden} lines hidden · ${upLabel}/${downLabel} ▼ `
-					: down
-						? ` ✂ ${hidden} lines hidden · ${downLabel} ▼ `
-						: ` ▲ ${upLabel} · ${hidden} lines hidden `;
-		const space = dashSpan - indicator.length;
-		const leftFill = "─".repeat(Math.max(0, Math.floor(space / 2)));
-		const rightFill = "─".repeat(Math.max(0, space - leftFill.length));
-		// Oversized indicator (very narrow frame): truncate with an ellipsis instead of
-		// breaking the box — every row below must stay within `width` columns.
-		const inner =
-			space >= 0 ? `${leftFill}${indicator}${rightFill}` : `${indicator.slice(0, Math.max(0, dashSpan - 1))}…`;
-		out.push(colorFn(`└${inner}┘`));
-	} else {
-		out.push(colorFn(`└${repeatDash(dashSpan)}┘`));
+	const downIndicator = down
+		? scrollIndicator("▼", hidden, scroll.downLabel, "PgDn")
+		: hidden > 0 && scroll === undefined
+			? ` ✂ ── ${hidden} lines hidden ── `
+			: undefined;
+	out.push(colorFn(`└${borderRowDashSpan(dashSpan, downIndicator)}┘`));
+	// A truncated indicator needs room for the leading space, arrow, and ellipsis.
+	if (dashSpan >= 3) {
+		const colEnd = dashSpan + BORDER_HORIZONTAL_OVERHEAD - 1;
+		if (up) scroll.reportClickZone?.({ direction: "up", row: 0, colStart: 0, colEnd });
+		if (down) scroll.reportClickZone?.({ direction: "down", row: out.length - 1, colStart: 0, colEnd });
 	}
 	return out;
 }

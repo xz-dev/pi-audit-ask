@@ -98,13 +98,7 @@ export class QuestionnairePropsAdapter {
 		this.tui.requestRender();
 	}
 
-	/**
-	 * Render-report channel for the session's preview-scroll de-accumulation. Returns the
-	 * preview offset the ACTIVE pane actually rendered last frame (clamped to the real
-	 * overflow), or `undefined` when no tab exists. The session calls this before each key
-	 * dispatch and re-syncs its canonical `previewScroll` when the rendered offset belongs
-	 * to the currently focused option (see `previewScrollRenderedFor`).
-	 */
+	/** Offset actually drawn by the active pane, clamped to the overflow at render time. */
 	lastRenderedPreviewScroll(currentTab: number): number | undefined {
 		const pane =
 			this.tabsByIndex[selectActivePreviewPaneIndex(currentTab, this.questions.length)]?.preview ??
@@ -112,7 +106,7 @@ export class QuestionnairePropsAdapter {
 		return pane?.lastRenderedScroll;
 	}
 
-	/** Total overflow rows of the active pane’s last rendered preview (clamped-to-real helper for PageDown). */
+	/** Total overflow rows of the active pane’s last rendered preview. */
 	lastRenderedPreviewTotalHidden(currentTab: number): number | undefined {
 		const pane =
 			this.tabsByIndex[selectActivePreviewPaneIndex(currentTab, this.questions.length)]?.preview ??

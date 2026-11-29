@@ -17,6 +17,7 @@ import { SubmitPicker } from "../view/components/submit-picker.ts";
 import { TabBar } from "../view/components/tab-bar.ts";
 import type { WrappingSelectItem, WrappingSelectTheme } from "../view/components/wrapping-select.ts";
 import { DialogView } from "../view/dialog-builder.ts";
+import type { PreviewClickZone } from "../view/preview-click-zones.ts";
 import { QuestionnairePropsAdapter } from "../view/props-adapter.ts";
 import type { StatefulView } from "../view/stateful-view.ts";
 import type { TabBodyHeights, TabComponents } from "../view/tab-components.ts";
@@ -50,9 +51,9 @@ export interface QuestionnaireBuildConfig {
 	/** Resolved notes key (`resolveNotesKey` output), threaded to the hints that name it. */
 	notesKey: string;
 	/** Display label for the preview-scroll-up key (e.g. `"PgUp"`, `"Ctrl+U"`). */
-	previewScrollUpLabel?: string;
+	previewScrollUpLabel?: string | null;
 	/** Display label for the preview-scroll-down key. */
-	previewScrollDownLabel?: string;
+	previewScrollDownLabel?: string | null;
 	/**
 	 * Maps `tui.terminal.rows` to the rows the dialog may render — identity for the
 	 * overlay, a capped share for the inline editor slot (`../presentation.ts`). Applied
@@ -65,7 +66,7 @@ export interface QuestionnaireBuilt {
 	adapter: QuestionnairePropsAdapter;
 	notesInput: Editor;
 	inlineInput: Editor;
-	render: (width: number) => string[];
+	render: (width: number) => { lines: string[]; clickZones: readonly PreviewClickZone[] };
 	invalidate: () => void;
 }
 
@@ -130,8 +131,8 @@ class QuestionnaireBuilder {
 	private readonly getCurrentTab: () => number;
 	private readonly collapseKey: string;
 	private readonly notesKey: string;
-	private readonly previewScrollUpLabel: string | undefined;
-	private readonly previewScrollDownLabel: string | undefined;
+	private readonly previewScrollUpLabel: string | null | undefined;
+	private readonly previewScrollDownLabel: string | null | undefined;
 	private readonly rowBudget: (terminalRows: number) => number;
 
 	private readonly selectTheme: WrappingSelectTheme;
@@ -351,7 +352,7 @@ class QuestionnaireBuilder {
 			adapter,
 			notesInput: this.notesInput,
 			inlineInput: this.inlineInput,
-			render: (w) => dialog.render(w),
+			render: (w) => ({ lines: dialog.render(w), clickZones: dialog.lastPreviewClickZones }),
 			invalidate: () => adapter.invalidate(),
 		};
 	}
