@@ -87,8 +87,8 @@ function makeSession(options: SessionTestOptions = {}) {
 		editInput: options.editInput ?? (async () => undefined),
 		collapseKey: "off",
 		notesKey: "n",
-		previewScrollUpKey: "pageup",
-		previewScrollDownKey: "pagedown",
+		previewScrollUpKey: "alt+k",
+		previewScrollDownKey: "alt+j",
 		canReopenWhileHidden: false,
 		rowBudget: (rows) => rows,
 	});

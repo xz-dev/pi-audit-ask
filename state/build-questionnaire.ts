@@ -50,7 +50,7 @@ export interface QuestionnaireBuildConfig {
 	collapseKey: string;
 	/** Resolved notes key (`resolveNotesKey` output), threaded to the hints that name it. */
 	notesKey: string;
-	/** Display label for the preview-scroll-up key (e.g. `"PgUp"`, `"Ctrl+U"`). */
+	/** Display label for the preview-scroll-up key (e.g. `"Alt+K"`, `"Ctrl+U"`). */
 	previewScrollUpLabel?: string | null;
 	/** Display label for the preview-scroll-down key. */
 	previewScrollDownLabel?: string | null;

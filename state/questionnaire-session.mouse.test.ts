@@ -2,6 +2,7 @@ import { initTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { type TUI, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { makeTheme } from "@juicesharp/rpiv-test-utils";
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_PREVIEW_SCROLL_DOWN_KEY, DEFAULT_PREVIEW_SCROLL_UP_KEY } from "../config.ts";
 import type { QuestionnaireResult, QuestionParams } from "../tool/types.ts";
 import type { WrappingSelectItem } from "../view/components/wrapping-select.ts";
 import type { PreviewClickZone } from "../view/preview-click-zones.ts";
@@ -74,8 +75,8 @@ function makeSession(overrides: {
 		editInput: async () => undefined,
 		collapseKey: "off",
 		notesKey: "n",
-		previewScrollUpKey: overrides.previewScrollUpKey ?? "pageup",
-		previewScrollDownKey: overrides.previewScrollDownKey ?? "pagedown",
+		previewScrollUpKey: overrides.previewScrollUpKey ?? DEFAULT_PREVIEW_SCROLL_UP_KEY,
+		previewScrollDownKey: overrides.previewScrollDownKey ?? DEFAULT_PREVIEW_SCROLL_DOWN_KEY,
 		canReopenWhileHidden: false,
 		rowBudget: (rows) => rows,
 	});
@@ -139,7 +140,7 @@ describe("preview scroll by mouse click", () => {
 		expect(borderRow).toContain("▼");
 		expect(borderRow).toContain("lines hidden");
 		expect(borderRow).toContain("click");
-		expect(borderRow).toContain("PageDown");
+		expect(borderRow).toContain("Alt+J");
 		// At the top there is nothing above, so no up zone yet.
 		expect(zones.some((z) => z.direction === "up")).toBe(false);
 	});
@@ -151,7 +152,7 @@ describe("preview scroll by mouse click", () => {
 
 		// Click down until the last content row is visible.
 		let sawEnd = false;
-		for (let i = 0; i < 12 && !sawEnd; i++) {
+		for (let i = 0; i < 60 && !sawEnd; i++) {
 			const down = zones.find((z) => z.direction === "down");
 			if (!down) break;
 			expect(session.component.handleMouse?.(click(down.colStart + 2, down.row))).toEqual({ handled: true });
@@ -166,7 +167,7 @@ describe("preview scroll by mouse click", () => {
 
 		// Click back up until the first row returns.
 		let sawStart = false;
-		for (let i = 0; i < 12 && !sawStart; i++) {
+		for (let i = 0; i < 60 && !sawStart; i++) {
 			const z = zones.find((zz) => zz.direction === "up");
 			if (!z) break;
 			expect(session.component.handleMouse?.(click(z.colStart + 2, z.row))).toEqual({ handled: true });
@@ -182,8 +183,8 @@ describe("preview scroll by mouse click", () => {
 		const down=frame(session).zones.find(z=>z.direction==='down')!;
 		for(let i=0;i<2;i++) expect(session.component.handleMouse?.(click(down.colStart,down.row))).toEqual({handled:true});
 		const screen=frame(session).lines.join('\n');
-		expect(screen).toContain('Preview line 21 of sixty');
-		expect(screen).not.toContain('Preview line 11 of sixty');
+		expect(screen).toContain('Preview line 3 of sixty');
+		expect(screen).not.toContain('Preview line 2 of sixty');
 	});
 
 	it("clicking zones never selects, submits or moves the option focus", () => {
@@ -310,7 +311,7 @@ describe("preview scroll by mouse click", () => {
 	it("keeps working after the keyboard scroll path was used", () => {
 		const { session } = makeSession();
 		// One keyboard step down, then click the rest of the way.
-		session.dispatch("\x1b[6~"); // PageDown — matchesKey("pagedown") default spec
+		session.dispatch("\x1bj"); // Alt+J: scroll one row without paging the transcript
 		const afterKey = frame(session);
 		expect(afterKey.lines.some((l) => l.includes("Preview line 1 of sixty"))).toBe(false);
 		const down = afterKey.zones.find((z) => z.direction === "down");
@@ -387,7 +388,7 @@ describe("preview scroll by mouse click", () => {
 		const preview = Array.from({ length: 35 }, (_, i) => `Line-${i + 1} ${"wrapping words ".repeat(10)}`).join("\n");
 		const { session, terminal } = makeSession({ columns: 55, params: questionWithPreview(preview) });
 		let narrow = frame(session, terminal.columns);
-		for (let i = 0; i < 30; i++) {
+		for (let i = 0; i < 350; i++) {
 			const down = narrow.zones.find((zone) => zone.direction === "down");
 			if (!down) break;
 			expect(session.component.handleMouse?.(click(down.colStart, down.row))).toEqual({ handled: true });
@@ -401,34 +402,32 @@ describe("preview scroll by mouse click", () => {
 		const up = widened.zones[0]!;
 		expect(session.component.handleMouse?.(click(up.colEnd, up.row))).toEqual({ handled: true });
 		const moved = frame(session, terminal.columns);
-		expect(moved.lines.join("\n")).not.toContain("Line-35");
+		expect(moved.lines).not.toEqual(widened.lines);
 		const down = moved.zones.find((zone) => zone.direction === "down")!;
 		expect(session.component.handleMouse?.(click(down.colEnd, down.row))).toEqual({ handled: true });
 		expect(frame(session, terminal.columns).lines).toEqual(widened.lines);
 	});
 
 	it.each(["mouse", "keyboard"] as const)("reaches beyond 1000 measured rows with %s paging", (input) => {
-		const preview = Array.from({ length: 1045 }, (_, i) => `Long preview row ${i + 1}!`).join("\n");
+		const lastRow = 1045;
+		const preview = Array.from({ length: lastRow }, (_, i) => `Long preview row ${i + 1}!`).join("\n");
 		const { session } = makeSession({ params: questionWithPreview(preview) });
 		let current = frame(session);
-		for (let i = 0; i < 110; i++) {
-			const down = current.zones.find((zone) => zone.direction === "down");
-			if (!down) break;
-			if (input === "mouse") {
-				expect(session.component.handleMouse?.(click(down.colEnd, down.row))).toEqual({ handled: true });
-			} else {
-				session.dispatch("\x1b[6~");
-			}
-			current = frame(session);
+		const down = current.zones.find((zone) => zone.direction === "down")!;
+		// Repeated input before repaint must accumulate and clamp, even beyond 1000 rows.
+		for (let i = 0; i < lastRow; i++) {
+			if (input === "mouse") session.component.handleMouse?.(click(down.colEnd, down.row));
+			else session.dispatch("\x1bj");
 		}
+		current = frame(session);
 		expect(current.lines.join("\n")).toContain("Long preview row 1045!");
 		expect(current.zones.map((zone) => zone.direction)).toEqual(["up"]);
 		const up = current.zones[0]!;
 		if (input === "mouse") session.component.handleMouse?.(click(up.colEnd, up.row));
-		else session.dispatch("\x1b[5~");
+		else session.dispatch("\x1bk");
 		const scrolledUp = frame(session).lines.join("\n");
 		expect(scrolledUp).not.toContain("Long preview row 1045!");
-		expect(scrolledUp).toContain("Long preview row 1035!");
+		expect(scrolledUp).toContain("Long preview row 1044!");
 	});
 
 	it("omits disabled key names but keeps both click controls active", () => {
@@ -437,14 +436,14 @@ describe("preview scroll by mouse click", () => {
 		const down = top.zones.find((zone) => zone.direction === "down")!;
 		expect(top.lines[down.row]).toContain("· click ");
 		expect(top.lines[down.row]).not.toMatch(/click or|Off/);
-		session.dispatch("\x1b[6~");
+		session.dispatch("\x1bj");
 		expect(frame(session).lines).toEqual(top.lines);
 		expect(session.component.handleMouse?.(click(down.colStart, down.row))).toEqual({ handled: true });
 		const scrolled = frame(session);
 		const up = scrolled.zones.find((zone) => zone.direction === "up")!;
 		expect(scrolled.lines[up.row]).toContain("· click ");
 		expect(scrolled.lines[up.row]).not.toMatch(/click or|Off/);
-		session.dispatch("\x1b[5~");
+		session.dispatch("\x1bk");
 		expect(frame(session).lines).toEqual(scrolled.lines);
 		expect(session.component.handleMouse?.(click(up.colStart, up.row))).toEqual({ handled: true });
 		expect(frame(session).lines).toEqual(top.lines);

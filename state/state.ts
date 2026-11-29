@@ -28,7 +28,7 @@ export interface QuestionnaireState {
 	 * Scroll offset (rows) inside the focused option's preview block when its content
 	 * overflows the preview height budget. Reset to 0 on option navigation, tab
 	 * switches, and mode transitions; the view layer clamps it to the actual overflow
-	 * (the reducer cannot know rendered heights). PageUp/PageDown adjust it — see
+	 * (the reducer cannot know rendered heights). The configured preview keys adjust it — see
 	 * `key-router.ts` and `preview-block-renderer.ts`.
 	 */
 	previewScroll: number;
@@ -72,15 +72,15 @@ export interface QuestionnaireRuntime {
 	/**
 	 * Max scrollable rows of the focused option’s preview (last rendered frame’s total
 	 * overflow; undefined when no preview overflow was rendered for the focused row).
-	 * Lets PageDown snap to the real bottom instead of overscrolling into phantom rows.
+	 * Lets downward scrolling snap to the real bottom instead of overscrolling into phantom rows.
 	 */
 	previewMaxScroll: number | undefined;
 
 	collapseKey: string;
 	/** Key that opens the notes editor (`resolveNotesKey` output: `"n"` by default). */
 	notesKey: string;
-	/** Preview-scroll-up key spec (`resolvePreviewScrollUpKey` output: `"pageup"` by default, `"off"` disables). */
+	/** Preview-scroll-up key spec (`resolvePreviewScrollUpKey` output: `"alt+k"` by default, `"off"` disables). */
 	previewScrollUpKey: string;
-	/** Preview-scroll-down key spec (`resolvePreviewScrollDownKey` output: `"pagedown"` by default, `"off"` disables). */
+	/** Preview-scroll-down key spec (`resolvePreviewScrollDownKey` output: `"alt+j"` by default, `"off"` disables). */
 	previewScrollDownKey: string;
 }

@@ -83,7 +83,7 @@ export interface PreviewBlockRendererConfig {
 	markdownTheme: MarkdownTheme;
 	/** Resolved notes key (`resolveNotesKey` output), named by the affordance. */
 	notesKey: string;
-	/** Display label for the preview-scroll-up key (e.g. `"PgUp"`, `"Ctrl+U"`); null hides the key. */
+	/** Display label for the preview-scroll-up key (e.g. `"Alt+K"`, `"Ctrl+U"`); null hides the key. */
 	scrollUpLabel?: string | null;
 	/** Display label for the preview-scroll-down key. */
 	scrollDownLabel?: string | null;
@@ -114,7 +114,7 @@ export class PreviewBlockRenderer {
 	/**
 	 * Total overflow rows (content rows above the budget) of the last rendered block,
 	 * 0 when the last render fit. Read together with `lastClampedScroll` by the session
-	 * so PageDown can clamp to the real scrollable range (no phantom overscroll).
+	 * so downward scrolling can clamp to the real scrollable range (no phantom overscroll).
 	 */
 	lastTotalHidden = 0;
 	lastClickZones: PreviewClickZone[] = [];

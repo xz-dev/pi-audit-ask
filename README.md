@@ -47,7 +47,7 @@ When the model asks several things at once, `Tab` moves between them and a Submi
 - **Compare real artifacts, not just labels** — an option can carry a markdown `preview` (ASCII mockup, code, diagram, config) that renders in a bordered box beside the option list.
 - **One interruption, not five** — up to four questions arrive in a single tabbed dialog, and the Submit tab lists your answers and names anything still blank before you commit.
 - **Notes on any answer — or on all of them** — `n` opens a multiline note editor on any question tab, and on the Submit tab it opens one global note for the whole questionnaire. Per-question notes reach the model as `user notes: <text>`, the global note as `global note: <text>`; neither marks a question answered.
-- **Scroll a preview with the mouse** — in Pi fullscreen mode, click the `▼` bottom border to read further or the `▲` top border to go back. The click scrolls only the preview, not the transcript or option selection. Regular terminal mode has no normalized mouse events; use its existing preview keys there. To use clicks without rebinding a shortcut, start Pi with `pi --tui-mode fullscreen`.
+- **Read a preview one line at a time** — press `Alt+J` to scroll down or `Alt+K` to scroll up. In Pi fullscreen mode you can also click the `▼` bottom border or `▲` top border for the same one-row step. Neither action changes the selected option. In regular terminal mode, use the keys.
 - **Works outside the terminal too** — in RPC and ACP hosts such as the VS Code pendant or Zed the questionnaire walks through the host's native dialogs (notes are terminal-only and do not carry over), and in non-interactive runs the tool is removed from the model's tool list instead of failing every call.
 
 ## Configuration

@@ -1,4 +1,5 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { DEFAULT_PREVIEW_SCROLL_DOWN_KEY, DEFAULT_PREVIEW_SCROLL_UP_KEY, formatKeySpecForDisplay } from "../../../config.ts";
 import type { PreviewClickZone } from "../../preview-click-zones.ts";
 
 const ANSI_SGR_RE = /\x1b\[[0-9;]*m/g;
@@ -63,14 +64,14 @@ export function renderBorderedBox(
 	const pad = " ".repeat(BORDER_INNER_PADDING_HORIZONTAL);
 	const up = hidden > 0 && scroll?.up === true;
 	const down = hidden > 0 && scroll?.down === true;
-	const upIndicator = up ? scrollIndicator("▲", hidden, scroll.upLabel, "PgUp") : undefined;
+	const upIndicator = up ? scrollIndicator("▲", hidden, scroll.upLabel, formatKeySpecForDisplay(DEFAULT_PREVIEW_SCROLL_UP_KEY)) : undefined;
 	const out = [colorFn(`┌${borderRowDashSpan(dashSpan, upIndicator)}┐`)];
 	for (const line of lines) {
 		const padded = truncateToWidth(line, contentInner, "", true);
 		out.push(`${colorFn("│")}${pad}${padded}${pad}${colorFn("│")}`);
 	}
 	const downIndicator = down
-		? scrollIndicator("▼", hidden, scroll.downLabel, "PgDn")
+		? scrollIndicator("▼", hidden, scroll.downLabel, formatKeySpecForDisplay(DEFAULT_PREVIEW_SCROLL_DOWN_KEY))
 		: hidden > 0 && scroll === undefined
 			? ` ✂ ── ${hidden} lines hidden ── `
 			: undefined;

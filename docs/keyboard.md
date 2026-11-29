@@ -19,7 +19,7 @@ adapts to the size of your terminal.
 | `Ctrl+U` | Clear the current custom-answer draft. | `Type something.` input |
 | `Ctrl+C` | Clear the current draft instead of cancelling — mirrors the main editor's `app.clear` binding. | `Type something.` input, notes editor |
 | `Ctrl+]` | Collapse or expand the dialog. Configurable via `collapseKey`. | Everywhere, including while collapsed |
-| `PageUp` / `PageDown` | Scroll the focused option's preview content by ~one screenful when it overflows the preview height budget. Rebindable via `previewScrollUpKey`/`previewScrollDownKey`. | Question tabs whose focused option carries a preview |
+| `Alt+J` / `Alt+K` | Scroll the focused option's preview down / up by one rendered row. Rebindable via `previewScrollUpKey`/`previewScrollDownKey`. | Question tabs whose focused option carries a preview |
 
 The table names the default keys; the dialog actually follows your Pi keybindings.
 Confirm listens to both `tui.select.confirm` and `tui.input.submit`, and a key bound to
@@ -141,12 +141,12 @@ among others — set a different `collapseKey`, or `"off"` to disable the shortc
 
 When the focused option's preview is taller than its height budget (see `MAX_PREVIEW_HEIGHT_*`
 in `view/components/preview/markdown-content-cache.ts`), the box body scrolls instead of
-just hiding the tail: `PageDown` scrolls down, `PageUp` scrolls up, and the scroll position
+just hiding the tail: `Alt+J` scrolls down one rendered row, `Alt+K` scrolls up one, and the scroll position
 resets whenever you move to another option, switch tabs, or open the notes editor.
 The box borders double as the scroll indicators — and as click targets:
 
-- ` ▼ N lines hidden · click or PageDown ` — bottom border, more content below
-- ` ▲ N lines hidden · click or PageUp ` — top border, more content above
+- ` ▼ N lines hidden · click or Alt+J ` — bottom border, more content below
+- ` ▲ N lines hidden · click or Alt+K ` — top border, more content above
 
 In a mouse-capable terminal UI (Pi's fullscreen mode), a primary-button click on the
 top border row scrolls the preview up and a click on the bottom border row scrolls it
@@ -156,14 +156,14 @@ edge is reached is plain (no arrow, no click target). The dialog never enables o
 disables terminal mouse reporting itself: where the host delivers no mouse events the
 borders are inert and the keys remain the way to scroll.
 
-`↑`/`↓` keep their option-navigation meaning while a preview is focused; only `PageUp`/
-`PageDown` move inside the preview. The same scrolling applies in both the side-by-side
+`↑`/`↓` keep their option-navigation meaning while a preview is focused. Ask does not
+use `PageUp` or `PageDown` for preview scrolling by default. The same scrolling applies in both the side-by-side
 (≥100 columns) and the stacked (narrow terminal) layouts.
 
 The scroll keys are configurable via `previewScrollUpKey` and `previewScrollDownKey` in
 `~/.config/pi/rpiv-ask-user-question.json` (or the project-local equivalent), using the
-same key-spec format as `collapseKey` — e.g. `"ctrl+u"` / `"ctrl+d"` for a vi-style
-binding, or `"alt+k"` / `"alt+j"`. Each replaces its respective PageUp/PageDown default;
+same key-spec format as `collapseKey` — e.g. `"ctrl+u"` / `"ctrl+d"`. Explicit bindings
+replace the corresponding default;
 pass `"off"` to disable that shortcut without disabling the click target. The border
 shows only `click` for a direction whose key is off.
 

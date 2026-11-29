@@ -1,4 +1,5 @@
 import { Key, matchesKey } from "@earendil-works/pi-tui";
+import { DEFAULT_PREVIEW_SCROLL_DOWN_KEY, DEFAULT_PREVIEW_SCROLL_UP_KEY } from "../config.ts";
 import type { QuestionAnswer } from "../tool/types.ts";
 import { ROW_INTENT_META } from "./row-intent.ts";
 import type { QuestionnaireRuntime, QuestionnaireState } from "./state.ts";
@@ -28,12 +29,8 @@ function matchesNotesKey(data: string, notesKey: unknown): boolean {
 	return data === key || matchesKey(data, key as Parameters<typeof matchesKey>[1]);
 }
 
-/**
- * Rows scrolled per PageUp/PageDown press. Deliberately close to the stacked-layout
- * content budget (~11) so one press roughly equals one screenful in either layout;
- * the renderer clamps the offset to the actual overflow either way.
- */
-export const PREVIEW_SCROLL_STEP = 10;
+/** A keypress or border click moves one rendered row. */
+export const PREVIEW_SCROLL_STEP = 1;
 
 /**
  * Guard against unbounded growth before the focused preview has been measured.
@@ -59,9 +56,8 @@ export type QuestionnaireAction =
 	/** Flip `state.collapsed`. Always available, regardless of inner mode (see top intercept in `routeKey`). */
 	| { kind: "toggle_collapsed" }
 	/**
-	 * Scroll the focused option's preview by `delta` rows (PageUp/PageDown). Routed only
-	 * on single-select question tabs. `max` is the measured overflow, when known;
-	 * mouse clicks pass `from`, the offset on the frame that was clicked.
+	 * Scroll the focused option's preview by `delta` rows. Routed only
+	 * on single-select question tabs. `max` is the measured overflow, when known.
 	 */
 	| { kind: "preview_scroll"; delta: number; max?: number }
 	| { kind: "ignore" };
@@ -423,7 +419,7 @@ export function routeKey(data: string, state: QuestionnaireState, runtime: Quest
 		return nextNavOnDown(state, runtime);
 	}
 
-	// PageUp/PageDown (or the keys configured via `previewScrollUpKey` / `previewScrollDownKey`)
+	// Alt+K/Alt+J (or the keys configured via `previewScrollUpKey` / `previewScrollDownKey`)
 	// scroll the focused option's preview when it overflows its height
 	// budget. Preview content exists only on single-select questions (the schema rejects
 	// previews for multiSelect), and the submit tab / notes / inputMode paths already
@@ -431,8 +427,8 @@ export function routeKey(data: string, state: QuestionnaireState, runtime: Quest
 	// focused. The action fires unconditionally — a focused option without a preview, or
 	// a preview that fits, simply leaves `previewScroll` clamped at 0 by the reducer.
 	if (!q.multiSelect) {
-		const upSpec = typeof runtime.previewScrollUpKey === "string" ? runtime.previewScrollUpKey : "pageup";
-		const downSpec = typeof runtime.previewScrollDownKey === "string" ? runtime.previewScrollDownKey : "pagedown";
+		const upSpec = typeof runtime.previewScrollUpKey === "string" ? runtime.previewScrollUpKey : DEFAULT_PREVIEW_SCROLL_UP_KEY;
+		const downSpec = typeof runtime.previewScrollDownKey === "string" ? runtime.previewScrollDownKey : DEFAULT_PREVIEW_SCROLL_DOWN_KEY;
 		const max = runtime.previewMaxScroll;
 		if (upSpec !== "off" && matchesKey(data, upSpec as Parameters<typeof matchesKey>[1])) {
 			return { kind: "preview_scroll", delta: -PREVIEW_SCROLL_STEP, max };

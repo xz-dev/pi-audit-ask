@@ -7,9 +7,9 @@ export type CollapseKeySpec = string;
 export const DEFAULT_COLLAPSE_KEY: CollapseKeySpec = "ctrl+]";
 export const COLLAPSE_KEY_OFF: CollapseKeySpec = "off";
 export const DEFAULT_NOTES_KEY = "n";
-/** Default preview-scroll bindings match PR #211: PageUp scrolls up, PageDown scrolls down. */
-export const DEFAULT_PREVIEW_SCROLL_UP_KEY = "pageup";
-export const DEFAULT_PREVIEW_SCROLL_DOWN_KEY = "pagedown";
+// Leave PageUp/PageDown to the terminal or transcript.
+export const DEFAULT_PREVIEW_SCROLL_UP_KEY = "alt+k";
+export const DEFAULT_PREVIEW_SCROLL_DOWN_KEY = "alt+j";
 
 export interface AskUserQuestionConfig {
 	guidance?: GuidanceFields;
@@ -28,15 +28,15 @@ export interface AskUserQuestionConfig {
 	 */
 	notesKey?: string;
 	/**
-	 * Key that scrolls the focused option's preview up by ~one screenful. Defaults to
-	 * `"pageup"`. A `collapseKey`-format spec such as `"ctrl+u"` or `"alt+k"`; bare
+	 * Key that scrolls the focused option's preview up by one rendered row. Defaults to
+	 * `"alt+k"`. A `collapseKey`-format spec such as `"ctrl+u"`; bare
 	 * printable characters are rejected (they would collide with option digits, the
 	 * notes key, and inline input). Pass `"off"` to disable this direction only.
 	 */
 	previewScrollUpKey?: string;
 	/**
-	 * Key that scrolls the focused option's preview down by ~one screenful. Defaults to
-	 * `"pagedown"`. Same spec rules as `previewScrollUpKey`.
+	 * Key that scrolls the focused option's preview down by one rendered row. Defaults to
+	 * `"alt+j"`. Same spec rules as `previewScrollUpKey`.
 	 */
 	previewScrollDownKey?: string;
 	/**
@@ -147,7 +147,7 @@ export function resolvePreviewScrollDownKey(config: Pick<AskUserQuestionConfig, 
 	return isValidPreviewScrollKeySpec(raw) ? raw : DEFAULT_PREVIEW_SCROLL_DOWN_KEY;
 }
 
-/** Display form for the scroll keys — matches the box-border indicator copy (`PgUp`/`PgDn`). */
+/** Display form for the scroll keys — matches the box-border indicator copy. */
 export function formatPreviewScrollKeyForDisplay(spec: string): string {
 	return formatKeySpecForDisplay(spec);
 }
