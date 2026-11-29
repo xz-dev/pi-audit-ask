@@ -1,5 +1,4 @@
 import {
-	convertToLlm,
 	type ExtensionAPI,
 	type ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
@@ -10,7 +9,11 @@ import {
 	resolveAuditToolDenylist,
 } from "../config.ts";
 import type { QuestionData } from "../tool/types.ts";
-import { captureAuditAnchor, createPrivateFork } from "./fork.ts";
+import {
+	captureAuditAnchor,
+	createPrivateFork,
+	reviewMessages,
+} from "./fork.ts";
 import { buildAuditPrompt, DEFAULT_AUDIT_POLICY_PROMPT } from "./policy.ts";
 import {
 	AUDIT_DISPOSITION_ACTIONS,
@@ -87,23 +90,29 @@ export async function auditQuestionnaire({
 	let remaining = 10;
 	let lastFailure = "No valid audit result";
 	// A permitted orchestrator can itself use nested dispatch. Apply the same name policy to descendants of this Ask only.
+	const lineage = new Set([toolCallId]);
+	const unstart = pi.on("tool_execution_start", (e) => {
+		if (e.parentToolCallId && lineage.has(e.parentToolCallId))
+			lineage.add(e.toolCallId);
+	});
+	const unend = pi.on("tool_execution_end", (e) => {
+		if (e.parentToolCallId && lineage.has(e.parentToolCallId))
+			lineage.delete(e.toolCallId);
+	});
 	const unhook = pi.on("tool_call", (e) => {
 		if (
 			e.parentToolCallId &&
-			(e.parentToolCallId === toolCallId ||
-				e.parentToolCallId.startsWith(toolCallId + "/")) &&
+			lineage.has(e.parentToolCallId) &&
 			blocked(e.toolName)
 		)
 			return { block: true, reason: "Unavailable during private Ask review" };
 	});
 	try {
 		for (let attempt = 0; attempt < 3; attempt++) {
-			let fork: ReturnType<typeof createPrivateFork> | undefined;
 			try {
 				signal?.throwIfAborted();
 				anchor ??= captureAuditAnchor(ctx.sessionManager);
-				fork = createPrivateFork(anchor);
-				const child = fork.sessionManager;
+				const child = createPrivateFork(anchor);
 				child.appendMessage({
 					role: "user",
 					content: prompt,
@@ -117,13 +126,11 @@ export async function auditQuestionnaire({
 						.streamSimple(
 							model,
 							{
-								// Pi persists tool-declaration changes as system messages. Replaying those here
-								// would re-declare parent tools after our private list. getSystemPrompt() already
-								// captures the effective system instructions; retain the conversational ancestry.
 								systemPrompt,
-								messages: convertToLlm(
-									child.buildSessionContext().messages,
-								).filter((m) => m.role !== "system"),
+								messages: reviewMessages(
+									child,
+									pi.getSettings().images?.blockImages === true,
+								),
 								tools: terminal ? [submit] : [...tools, submit],
 							},
 							{
@@ -173,12 +180,12 @@ export async function auditQuestionnaire({
 			} catch (error) {
 				if (signal?.aborted) return { status: "cancelled" };
 				lastFailure = error instanceof Error ? error.message : "Review failed";
-			} finally {
-				fork?.dispose();
 			}
 		}
 		return { status: "failed", message: lastFailure };
 	} finally {
 		unhook();
+		unend();
+		unstart();
 	}
 }

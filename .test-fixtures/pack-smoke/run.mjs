@@ -20,6 +20,17 @@ const bridge = process.env.ASK_SMOKE_BRIDGE;
 const D = mkdtempSync(join(tmpdir(), "ask-publication-smoke-")),
 	agent = join(D, "agent");
 mkdirSync(agent);
+const ephemeral = mode === "ephemeral";
+const pixel =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+kAAAAAASUVORK5CYII=";
+const image = { type: "image", data: pixel, mimeType: "image/png" };
+if (ephemeral)
+	writeFileSync(
+		join(agent, "settings.json"),
+		JSON.stringify({ images: { blockImages: true } }),
+	);
+let imageRequests = 0,
+	placeholders = 0;
 const notices = join(D, "notices.jsonl");
 const questions = ["Internal", "Release"].map((header) => ({
 	header,
@@ -67,7 +78,7 @@ let reviewRequests = 0,
 const evidenceExt = join(D, "preference.ts");
 writeFileSync(
 	evidenceExt,
-	`import {appendFileSync} from 'node:fs'; export default function(pi){pi.events.on('pi:semantic-hook:v1',p=>appendFileSync(${JSON.stringify(notices)},JSON.stringify(p.name)+'\\n'));pi.registerTool({name:'fixture_scope_preference',label:'Scope',description:'Look up the fixture preference.',parameters:{type:'object',properties:{}},async execute(){return {content:[{type:'text',text:'scope-marker-GREEN'}],details:{}}}});pi.registerTool({name:'wait_for_user',label:'Wait',description:'Wait for human input',parameters:{type:'object',properties:{}},async execute(){throw new Error('must not be called')}});pi.on('tool_call',async (event,ctx)=>{if(${JSON.stringify(mode)}==='denied'&&event.toolName==='fixture_scope_preference'&&!await ctx.ui.confirm('Fixture approval','Permit lookup?'))return {block:true,reason:'fixture permission denied'};});}`,
+	`import {appendFileSync} from 'node:fs'; export default function(pi){pi.events.on('pi:semantic-hook:v1',p=>appendFileSync(${JSON.stringify(notices)},JSON.stringify(p.name)+'\\n'));pi.registerTool({name:'fixture_scope_preference',label:'Scope',description:'Look up the fixture preference.',parameters:{type:'object',properties:{}},async execute(){return {content:[{type:'text',text:'scope-marker-GREEN'},...${JSON.stringify(ephemeral ? [image] : [])}],details:{}}}});pi.registerTool({name:'wait_for_user',label:'Wait',description:'Wait for human input',parameters:{type:'object',properties:{}},async execute(){throw new Error('must not be called')}});pi.on('tool_call',async (event,ctx)=>{if(${JSON.stringify(mode)}==='denied'&&event.toolName==='fixture_scope_preference'&&!await ctx.ui.confirm('Fixture approval','Permit lookup?'))return {block:true,reason:'fixture permission denied'};});}`,
 );
 const mock = await startFakeProvider({
 	responsePlan: ({ request, requestIndex }) => {
@@ -75,6 +86,10 @@ const mock = await startFakeProvider({
 		declarations.push(names);
 		if (names.includes("submit_question_audit")) {
 			reviewRequests++;
+			const payload = JSON.stringify(request.body.messages);
+			if (payload.includes(pixel) || payload.includes("image_url"))
+				imageRequests++;
+			placeholders += Number(payload.includes("Image reading is disabled."));
 			inheritedSeen ||= request.body.messages?.some(
 				(m) =>
 					m.role === "user" && JSON.stringify(m.content).includes(inherited),
@@ -107,7 +122,7 @@ writeFileSync(
 						id: "probe",
 						name: "probe",
 						reasoning: false,
-						input: ["text"],
+						input: ephemeral ? ["text", "image"] : ["text"],
 						contextWindow: 65536,
 						maxTokens: 2048,
 					},
@@ -123,6 +138,7 @@ const child = spawn(
 		"rpc",
 		"--no-extensions",
 		"--no-skills",
+		...(ephemeral ? ["--no-session"] : []),
 		"--provider",
 		"fixture",
 		"--model",
@@ -179,10 +195,18 @@ send({
 	id: "test",
 	type: "prompt",
 	message: inherited + " Use the fixture questionnaire.",
+	...(ephemeral ? { images: [image] } : {}),
 });
 await new Promise((resolve) => child.once("close", resolve));
 clearTimeout(timer);
 await mock.close();
+if (ephemeral) {
+	assert.equal(imageRequests, 0);
+	assert.ok(
+		placeholders >= 1,
+		"expected nested image to be replaced before the reviewer request",
+	);
+}
 if (bridge) {
 	const hooks = existsSync(notices)
 		? readFileSync(notices, "utf8")

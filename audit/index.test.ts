@@ -64,16 +64,22 @@ function fixture(
 			isError: false,
 		}));
 	const off = vi.fn();
-	let hook!: (e: { parentToolCallId: string; toolName: string }) => unknown;
+	type Event = {
+		toolCallId?: string;
+		parentToolCallId?: string;
+		toolName: string;
+	};
+	const handlers = new Map<string, (e: Event) => unknown>();
 	const inputs = {
 		toolCallId: "parent-ask",
 		questions: Q,
 		signal: controller.signal,
 		pi: {
 			getThinkingLevel: () => "off",
-			on: (_event: string, cb: typeof hook) => {
-				hook = cb;
-				return off;
+			getSettings: () => ({ images: { blockImages: true } }),
+			on: (event: string, cb: (e: Event) => unknown) => {
+				handlers.set(event, cb);
+				return event === "tool_call" ? off : () => {};
 			},
 		},
 		ctx: {
@@ -124,7 +130,8 @@ function fixture(
 		controller,
 		parent,
 		off,
-		hook: (e: Parameters<typeof hook>[0]) => hook(e),
+		event: (kind: string, e: Event) => handlers.get(kind)?.(e),
+		hook: (e: Event) => handlers.get("tool_call")?.(e),
 	};
 }
 
@@ -175,6 +182,14 @@ it("uses private ancestry, a replacement policy and Pi-callable tools minus the 
 	expect(JSON.stringify(h.parent.getEntries())).not.toContain(
 		"CUSTOM GUIDANCE",
 	);
+	h.event("tool_execution_start", {
+		parentToolCallId: "parent-ask",
+		toolCallId: "parent-ask/1",
+		toolName: "lookup",
+	});
+	expect(
+		h.hook({ parentToolCallId: "parent-ask/probe", toolName: "user_denied" }),
+	).toBeUndefined();
 	expect(
 		h.hook({ parentToolCallId: "parent-ask/1", toolName: "user_denied" }),
 	).toMatchObject({ block: true });

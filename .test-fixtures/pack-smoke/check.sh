@@ -8,6 +8,6 @@ trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/consumer"
 # Install the archive, not a symlink to the source working tree.
 (cd "$stage/consumer" && npm init --yes >/dev/null && npm install --no-fund --no-audit "$stage"/*.tgz)
-for scenario in mixed none denied; do
+for scenario in mixed none denied ephemeral; do
   TMPDIR="$stage" node "$root/.test-fixtures/pack-smoke/run.mjs" "$stage/consumer/node_modules/pi-audit-ask" "$scenario"
 done
