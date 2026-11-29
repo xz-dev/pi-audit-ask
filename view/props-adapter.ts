@@ -98,14 +98,6 @@ export class QuestionnairePropsAdapter {
 		this.tui.requestRender();
 	}
 
-	/** Offset actually drawn by the active pane, clamped to the overflow at render time. */
-	lastRenderedPreviewScroll(currentTab: number): number | undefined {
-		const pane =
-			this.tabsByIndex[selectActivePreviewPaneIndex(currentTab, this.questions.length)]?.preview ??
-			this.tabsByIndex[0]?.preview;
-		return pane?.lastRenderedScroll;
-	}
-
 	/** Total overflow rows of the active pane’s last rendered preview. */
 	lastRenderedPreviewTotalHidden(currentTab: number): number | undefined {
 		const pane =
