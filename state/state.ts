@@ -79,8 +79,8 @@ export interface QuestionnaireRuntime {
 	collapseKey: string;
 	/** Key that opens the notes editor (`resolveNotesKey` output: `"n"` by default). */
 	notesKey: string;
-	/** Preview-scroll-up key spec (`resolvePreviewScrollUpKey` output: `"alt+k"` by default, `"off"` disables). */
+	/** Preview-scroll-up key spec (`"alt+k"` by default, `"off"` disables). */
 	previewScrollUpKey: string;
-	/** Preview-scroll-down key spec (`resolvePreviewScrollDownKey` output: `"alt+j"` by default, `"off"` disables). */
+	/** Preview-scroll-down key spec (`"alt+j"` by default, `"off"` disables). */
 	previewScrollDownKey: string;
 }

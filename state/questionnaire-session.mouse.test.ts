@@ -2,7 +2,7 @@ import { initTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { type TUI, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { makeTheme } from "@juicesharp/rpiv-test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_PREVIEW_SCROLL_DOWN_KEY, DEFAULT_PREVIEW_SCROLL_UP_KEY } from "../config.ts";
+import { DEFAULT_PREVIEW_SCROLL_DOWN_KEY, DEFAULT_PREVIEW_SCROLL_UP_KEY, resolvePreviewScrollKeys } from "../config.ts";
 import type { QuestionnaireResult, QuestionParams } from "../tool/types.ts";
 import type { WrappingSelectItem } from "../view/components/wrapping-select.ts";
 import type { PreviewClickZone } from "../view/preview-click-zones.ts";
@@ -428,6 +428,20 @@ describe("preview scroll by mouse click", () => {
 		const scrolledUp = frame(session).lines.join("\n");
 		expect(scrolledUp).not.toContain("Long preview row 1045!");
 		expect(scrolledUp).toContain("Long preview row 1044!");
+	});
+
+	it("gives an existing down override priority over the new up default, leaving up clickable", () => {
+		const config = { previewScrollDownKey: " Alt+K " };
+		const { session } = makeSession(resolvePreviewScrollKeys(config));
+		const before = frame(session);
+		expect(before.lines.join("\n")).toContain("click or Alt+K");
+		session.dispatch("\x1bk");
+		const after = frame(session);
+		const up = after.zones.find(z => z.direction === "up");
+		expect(up).toBeDefined();
+		expect(after.lines[up!.row]).not.toContain("click or");
+		session.component.handleMouse?.(click(up!.colStart, up!.row));
+		expect(frame(session).lines).toEqual(before.lines);
 	});
 
 	it("omits disabled key names but keeps both click controls active", () => {

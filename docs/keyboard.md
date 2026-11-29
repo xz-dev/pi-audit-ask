@@ -165,7 +165,8 @@ The scroll keys are configurable via `previewScrollUpKey` and `previewScrollDown
 same key-spec format as `collapseKey` — e.g. `"ctrl+u"` / `"ctrl+d"`. Explicit bindings
 replace the corresponding default;
 pass `"off"` to disable that shortcut without disabling the click target. The border
-shows only `click` for a direction whose key is off.
+shows only `click` for a direction whose key is off. If an explicit binding claims
+the other direction's default, the explicit binding wins; the other border remains clickable.
 
 ## Layout
 

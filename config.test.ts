@@ -11,7 +11,13 @@ import {
 	loadConfig,
 	resolveCollapseKey,
 	resolveNotesKey,
+	resolvePreviewScrollKeys,
 } from "./config.ts";
+
+it("lets an explicit scroll-up binding displace the implicit down key, but not a separate override", () => {
+	expect(resolvePreviewScrollKeys({ previewScrollUpKey: "ALT+J" })).toEqual({ previewScrollUpKey: "alt+j", previewScrollDownKey: "off" });
+	expect(resolvePreviewScrollKeys({ previewScrollUpKey: "alt+j", previewScrollDownKey: "alt+k" })).toEqual({ previewScrollUpKey: "alt+j", previewScrollDownKey: "alt+k" });
+});
 
 describe("formatKeySpecForDisplay", () => {
 	it("capitalizes each +-part of a resolved spec", () => {

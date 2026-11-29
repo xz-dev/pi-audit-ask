@@ -25,9 +25,9 @@ export interface QuestionnaireSessionConfig {
 	collapseKey: string;
 	/** Key that opens the notes editor (`resolveNotesKey` output). */
 	notesKey: string;
-	/** Preview-scroll-up key spec (`resolvePreviewScrollUpKey` output). */
+	/** Resolved preview-scroll-up key spec. */
 	previewScrollUpKey: string;
-	/** Preview-scroll-down key spec (`resolvePreviewScrollDownKey` output). */
+	/** Resolved preview-scroll-down key spec. */
 	previewScrollDownKey: string;
 	/**
 	 * True iff `execute()` registered the raw `ctx.ui.onTerminalInput` listener — the only

@@ -8,8 +8,7 @@ import {
 	loadConfig,
 	resolveCollapseKey,
 	resolveNotesKey,
-	resolvePreviewScrollDownKey,
-	resolvePreviewScrollUpKey,
+	resolvePreviewScrollKeys,
 	validateGuidanceFields,
 } from "./config.ts";
 import {
@@ -409,8 +408,7 @@ async function runTuiPath(pi: ExtensionAPI, ctx: ExtensionContext, typed: Questi
 		const config = loadConfig();
 		const collapseKey = resolveCollapseKey(config);
 		const notesKey = resolveNotesKey(config);
-		const previewScrollUpKey = resolvePreviewScrollUpKey(config);
-		const previewScrollDownKey = resolvePreviewScrollDownKey(config);
+		const { previewScrollUpKey, previewScrollDownKey } = resolvePreviewScrollKeys(config);
 		const mount = (p: Presentation) =>
 			Promise.race([
 				mountQuestionnaire({

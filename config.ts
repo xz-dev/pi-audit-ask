@@ -133,18 +133,22 @@ function isValidPreviewScrollKeySpec(spec: string): boolean {
 	return true;
 }
 
-export function resolvePreviewScrollUpKey(config: Pick<AskUserQuestionConfig, "previewScrollUpKey">): string {
-	const raw = config.previewScrollUpKey?.trim().toLowerCase();
-	if (raw === undefined || raw === "") return DEFAULT_PREVIEW_SCROLL_UP_KEY;
-	if (raw === COLLAPSE_KEY_OFF) return COLLAPSE_KEY_OFF;
-	return isValidPreviewScrollKeySpec(raw) ? raw : DEFAULT_PREVIEW_SCROLL_UP_KEY;
+function configuredPreviewKey(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const spec = value.trim().toLowerCase();
+	return spec === COLLAPSE_KEY_OFF || isValidPreviewScrollKeySpec(spec) ? spec : undefined;
 }
 
-export function resolvePreviewScrollDownKey(config: Pick<AskUserQuestionConfig, "previewScrollDownKey">): string {
-	const raw = config.previewScrollDownKey?.trim().toLowerCase();
-	if (raw === undefined || raw === "") return DEFAULT_PREVIEW_SCROLL_DOWN_KEY;
-	if (raw === COLLAPSE_KEY_OFF) return COLLAPSE_KEY_OFF;
-	return isValidPreviewScrollKeySpec(raw) ? raw : DEFAULT_PREVIEW_SCROLL_DOWN_KEY;
+export function resolvePreviewScrollKeys(config: Pick<AskUserQuestionConfig, "previewScrollUpKey" | "previewScrollDownKey">) {
+	const explicitUp = configuredPreviewKey(config.previewScrollUpKey);
+	let previewScrollUpKey = explicitUp ?? DEFAULT_PREVIEW_SCROLL_UP_KEY;
+	let previewScrollDownKey = configuredPreviewKey(config.previewScrollDownKey) ?? DEFAULT_PREVIEW_SCROLL_DOWN_KEY;
+	if (previewScrollUpKey === previewScrollDownKey) {
+		// An explicit binding beats an implicit one. If both are explicit, keep the router's up-first priority.
+		if (explicitUp !== undefined) previewScrollDownKey = COLLAPSE_KEY_OFF;
+		else previewScrollUpKey = COLLAPSE_KEY_OFF;
+	}
+	return { previewScrollUpKey, previewScrollDownKey };
 }
 
 /** Display form for the scroll keys — matches the box-border indicator copy. */

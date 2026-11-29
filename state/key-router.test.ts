@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { QuestionAnswer, QuestionData } from "../tool/types.ts";
 import type { WrappingSelectItem } from "../view/components/wrapping-select.ts";
-import { resolvePreviewScrollDownKey, resolvePreviewScrollUpKey } from "../config.ts";
+import { resolvePreviewScrollKeys } from "../config.ts";
 import { allAnswered, routeKey, wrapTab } from "./key-router.ts";
 import type { QuestionnaireRuntime, QuestionnaireState } from "./state.ts";
 
@@ -84,8 +84,7 @@ function makeRuntime(over: Partial<QuestionnaireRuntime> = {}): QuestionnaireRun
 		collapseKey: "ctrl+]",
 		notesKey: "n",
 		previewMaxScroll: undefined,
-		previewScrollUpKey: resolvePreviewScrollUpKey({}),
-		previewScrollDownKey: resolvePreviewScrollDownKey({}),
+		...resolvePreviewScrollKeys({}),
 		...over,
 	};
 }
