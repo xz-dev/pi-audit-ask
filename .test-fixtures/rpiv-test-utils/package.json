@@ -1,0 +1,47 @@
+{
+  "name": "@juicesharp/rpiv-test-utils",
+  "version": "2.16.0",
+  "description": "Internal test fixtures for rpiv-mono (not published)",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "juicesharp",
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "files": [
+    "index.ts",
+    "pi.ts",
+    "session.ts",
+    "contract.ts",
+    "theme.ts",
+    "fetch.ts",
+    "exec.ts",
+    "spawn.ts",
+    "stdout.ts",
+    "fs.ts",
+    "manifest.ts",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./pi": "./pi.js",
+    "./session": "./session.js",
+    "./contract": "./contract.js",
+    "./theme": "./theme.js",
+    "./fetch": "./fetch.js",
+    "./exec": "./exec.js",
+    "./spawn": "./spawn.js",
+    "./stdout": "./stdout.js",
+    "./fs": "./fs.js",
+    "./manifest": "./manifest.js"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "@juicesharp/rpiv-workflow": "*",
+    "typebox": "*",
+    "vitest": "*"
+  }
+}
