@@ -20,9 +20,9 @@ const BASE_PARAMS = {
 
 /** Re-import the tool module AFTER vi.doMock so the mocked session graph is picked up. */
 async function registerFresh() {
-	const { registerAskUserQuestionTool } = await import("./ask-user-question.ts");
+	const { registerReviewedAsk } = await import("./.test-fixtures/approved-ask.ts");
 	const { pi, captured } = createMockPi();
-	registerAskUserQuestionTool(pi);
+	registerReviewedAsk(pi);
 	return captured.tools.get("ask_user_question")!;
 }
 

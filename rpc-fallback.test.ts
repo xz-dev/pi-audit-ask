@@ -1,6 +1,7 @@
 import { createMockCtx, createMockPi, mockStdout } from "@juicesharp/rpiv-test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { BEL, registerAskUserQuestionTool } from "./ask-user-question.ts";
+import { BEL } from "./ask-user-question.ts";
+import { registerReviewedAsk as registerAskUserQuestionTool } from "./.test-fixtures/approved-ask.ts";
 import { hasDialogUI } from "./rpc-fallback.ts";
 
 type SelectFn = (title: string, options: string[]) => Promise<string | undefined>;

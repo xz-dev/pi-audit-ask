@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMockPi } from "@juicesharp/rpiv-test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerAskUserQuestionTool } from "./ask-user-question.ts";
+import { registerReviewedAsk as registerAskUserQuestionTool } from "./.test-fixtures/approved-ask.ts";
 import type { AskUserQuestionConfig } from "./config.ts";
 import { type Presentation, resolvePresentation } from "./presentation.ts";
 

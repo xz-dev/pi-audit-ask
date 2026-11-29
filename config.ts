@@ -39,6 +39,16 @@ export interface AskUserQuestionConfig {
 	 * `"pagedown"`. Same spec rules as `previewScrollUpKey`.
 	 */
 	previewScrollDownKey?: string;
+	/**
+	 * Replacement private-review policy guidance. When set to a non-empty string it replaces
+	 * the built-in judgment policy, but never the host protocol, budget, validation, or tool gate.
+	 */
+	auditPrompt?: string;
+	/**
+	 * Additional registered tool names the private reviewer may not call. Pi's native `write`
+	 * and `edit` tools and `ask_user_question` itself are always excluded; this list only appends.
+	 */
+	auditToolDenylist?: string[];
 }
 
 // Named keys accepted by pi-tui's `matchesKey` (keys.js switch on the parsed base key).
@@ -165,6 +175,26 @@ export function formatKeySpecForDisplay(spec: CollapseKeySpec): string {
 				(part.length <= 1 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)),
 		)
 		.join("+");
+}
+
+/** Non-empty custom audit policy, or undefined when the built-in policy should be used. */
+export function resolveAuditPrompt(config: Pick<AskUserQuestionConfig, "auditPrompt">): string | undefined {
+	return typeof config.auditPrompt === 'string' ? config.auditPrompt.trim() || undefined : undefined;
+}
+
+/** Trimmed, deduplicated, registration-name audit denylist in first-seen order. */
+export function resolveAuditToolDenylist(config: Pick<AskUserQuestionConfig, "auditToolDenylist">): string[] {
+	if (!Array.isArray(config.auditToolDenylist)) return [];
+	const names: string[] = [];
+	const seen = new Set<string>();
+	for (const raw of config.auditToolDenylist) {
+		if (typeof raw !== "string") continue;
+		const name = raw.trim();
+		if (!name || seen.has(name)) continue;
+		seen.add(name);
+		names.push(name);
+	}
+	return names;
 }
 
 export function loadConfig(): AskUserQuestionConfig {

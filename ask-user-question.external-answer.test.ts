@@ -1,7 +1,8 @@
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { createMockCtx, createMockPi, makeTheme } from "@juicesharp/rpiv-test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { registerAskUserQuestionTool } from "./ask-user-question.ts";
+import { keepAll } from "./.test-fixtures/approved-ask.ts";
+import { registerAskUserQuestionTool, type ReviewAsk } from "./ask-user-question.ts";
 import {
 	ASK_USER_ANSWER_EVENT,
 	ASK_USER_ANSWER_RESULT_EVENT,
@@ -20,7 +21,7 @@ import {
  */
 
 type Close = (result: unknown) => void;
-type Component = { handleInput(data: string): void };
+type Component = { handleInput(data: string): void; render(width: number): readonly string[] };
 
 const CONFIRM = "tui.select.confirm";
 const keybindings = { matches: (data: string, name: string) => data === name };
@@ -57,7 +58,7 @@ function hostCustom(mounted: Component[], defer?: Array<() => void>) {
 	);
 }
 
-function harness(opts: { mode?: string; defer?: boolean; ui?: Record<string, unknown> } = {}) {
+function harness(opts: { mode?: string; defer?: boolean; ui?: Record<string, unknown>; review?: ReviewAsk } = {}) {
 	const bus = createEventBus();
 	const seen: Array<{ channel: string; data: unknown }> = [];
 	for (const channel of [ASK_USER_PROMPT_EVENT, ASK_USER_BLOCKED_EVENT, ASK_USER_ANSWER_RESULT_EVENT]) {
@@ -66,7 +67,7 @@ function harness(opts: { mode?: string; defer?: boolean; ui?: Record<string, unk
 		});
 	}
 	const { pi, captured } = createMockPi({ events: bus } as never);
-	registerAskUserQuestionTool(pi);
+	registerAskUserQuestionTool(pi, opts.review ?? keepAll);
 	const tool = captured.tools.get("ask_user_question")!;
 	const mounted: Component[] = [];
 	const deferred: Array<() => void> = [];
@@ -199,6 +200,22 @@ describe("rpiv:ask-user:answer — when an answer counts", () => {
 		]);
 	});
 
+	it("renders only the retained decision and maps a terminal keypress to its original question", async () => {
+		const h = harness({ review: async () => ({ status: "reviewed", outcome: { schemaVersion: 1, dispositions: [
+			{ questionId: "q1", action: "resolved", basis: "previous instruction" },
+			{ questionId: "q2", action: "keep_with_explanation", basis: "project impact", explanation: "Changes every project." },
+		] } }) });
+		const done = h.run("mixed", [question("PreviouslySet"), question("Retained")]);
+		await vi.waitFor(() => expect(h.mounted).toHaveLength(1));
+		const screen = h.mounted[0]!.render(120).join("\n");
+		expect(screen).toContain("Changes every project.");
+		expect(screen).toContain("Retained?");
+		expect(screen).not.toMatch(/PreviouslySet|previous instruction/);
+		h.mounted[0]!.handleInput(CONFIRM);
+		const result = await done;
+		expect(result.details.answers).toMatchObject([{ questionIndex: 1, answer: "A" }]);
+	});
+
 	it("first answer wins: after the user answers in the terminal, an inbound answer is refused", async () => {
 		const h = harness();
 		const done = h.run("call-1", [question("One")]);
@@ -247,7 +264,7 @@ describe("rpiv:ask-user:answer — payloads", () => {
 		h.answer({ toolCallId: "call-1", cancel: true, globalNote: "nobody is around" });
 		const result = await done;
 		expect(result.content[0]!.text).toBe("User declined to answer questions");
-		expect(result.details).toEqual({ answers: [], cancelled: true, globalNote: "nobody is around" });
+		expect(result.details).toMatchObject({ answers: [], cancelled: true, globalNote: "nobody is around" });
 	});
 
 	it("globalNote and per-question notes reach the model like the TUI's", async () => {

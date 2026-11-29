@@ -53,6 +53,28 @@ export function buildQuestionnaireResponse(result: QuestionnaireResult | null | 
 	return buildToolResult(`${ENVELOPE_PREFIX} ${segments.join(" ")} ${ENVELOPE_SUFFIX}`, details);
 }
 
+/** The UI and external answer channel use display order. Reindex only after formatting the human response. */
+export function attachPresentation(
+	result: ReturnType<typeof buildToolResult>,
+	presentedQuestions: NonNullable<QuestionnaireResult["presentedQuestions"]>,
+) {
+	const originalIndex = (i: number) => {
+		const row = presentedQuestions[i];
+		if (!row) throw new RangeError("Ask response refers to a question that was not presented");
+		return row.originalIndex;
+	};
+	const { answers, unanswered } = result.details;
+	return {
+		...result,
+		details: {
+			...result.details,
+			answers: answers.map((a) => ({ ...a, questionIndex: originalIndex(a.questionIndex) })),
+			...(unanswered && { unanswered: unanswered.map(originalIndex) }),
+			presentedQuestions,
+		},
+	};
+}
+
 /** `unanswered: "<question>", "<question>".` — the questions shown but left blank on a partial submit. */
 export function buildUnansweredSegment(indexes: readonly number[], params: QuestionParams): string {
 	return `unanswered: ${indexes.map((i) => `"${params.questions[i]?.question}"`).join(", ")}.`;

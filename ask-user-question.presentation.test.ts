@@ -6,7 +6,7 @@ import { getKeybindings } from "@earendil-works/pi-tui";
 import { applyLocale, registerStrings } from "@juicesharp/rpiv-i18n";
 import { createMockCtx, createMockPi } from "@juicesharp/rpiv-test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerAskUserQuestionTool } from "./ask-user-question.ts";
+import { registerReviewedAsk as registerAskUserQuestionTool } from "./.test-fixtures/approved-ask.ts";
 import { HOST_ALLOCATED_ROWS, resolvePresentation } from "./presentation.ts";
 import { I18N_NAMESPACE } from "./state/i18n-bridge.ts";
 import type { QuestionnaireSessionComponent } from "./state/questionnaire-session.ts";

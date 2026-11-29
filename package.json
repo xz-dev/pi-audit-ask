@@ -32,6 +32,10 @@
 	},
 	"files": [
 		"answer-channel.ts",
+		"audit/fork.ts",
+		"audit/index.ts",
+		"audit/policy.ts",
+		"audit/result.ts",
 		"ask-user-question.ts",
 		"rpc-fallback.ts",
 		"config.ts",
@@ -40,6 +44,7 @@
 		"presentation.ts",
 		"reconcile.ts",
 		"LICENSE",
+		"UPSTREAM.md",
 		"locales/",
 		"docs/",
 		"!docs/*.png",

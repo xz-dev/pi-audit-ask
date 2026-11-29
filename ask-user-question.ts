@@ -1,4 +1,5 @@
-import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, Theme } from "@earendil-works/pi-coding-agent";
+import { retainedQuestionsForOutcome, type ValidatedAuditOutcome } from "./audit/result.ts";
 import { isKeyRelease, isKeyRepeat, matchesKey, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
 import { type OpenQuestionnaire, registerAnswerChannel } from "./answer-channel.ts";
 import {
@@ -31,7 +32,7 @@ import { type DialogUI, hasDialogUI, runRpcQuestionnaire } from "./rpc-fallback.
 import { displayLabel, t } from "./state/i18n-bridge.ts";
 import { sentinelsToAppend } from "./state/row-intent.ts";
 import { normalizeQuestionParams, prepareQuestionArguments } from "./tool/normalize-params.ts";
-import { buildQuestionnaireResponse, buildToolResult } from "./tool/response-envelope.ts";
+import { attachPresentation, buildQuestionnaireResponse, buildToolResult } from "./tool/response-envelope.ts";
 import {
 	MAX_OPTIONS,
 	MAX_QUESTIONS,
@@ -82,7 +83,7 @@ function emitAskUserBlockedEvent(pi: ExtensionAPI, active: boolean, toolCallId: 
 
 /** Non-interactive host backstop (the reconciler normally strips the tool first). */
 function rejectWithoutUi() {
-	return buildToolResult(ERROR_NO_UI, { answers: [], cancelled: true, error: "no_ui" });
+	return buildToolResult(ERROR_NO_UI, { answers: [], cancelled: true, error: "no_ui", presentedQuestions: [] });
 }
 
 /** Sequential native-dialog walker for RPC hosts; brackets it with the blocked-event pair + terminal bell. */
@@ -507,7 +508,16 @@ Use the optional \`preview\` field on options when presenting concrete artifacts
 
 Preview content is rendered as markdown in a monospace box. Multi-line text with newlines is supported. When any option has a preview, the UI switches to a side-by-side layout with a vertical option list on the left and preview on the right. Do not use previews for simple preference questions where labels and descriptions suffice. Note: previews are only supported for single-select questions (not multiSelect).`;
 
-export function registerAskUserQuestionTool(pi: ExtensionAPI): void {
+export type ReviewAsk = (input: {
+	pi: ExtensionAPI; ctx: ExtensionToolContext; questions: QuestionData[]; signal?: AbortSignal; toolCallId: string;
+}) => Promise<{ status: "reviewed"; outcome: ValidatedAuditOutcome } | { status: "cancelled" } | { status: "failed"; message: string }>;
+
+async function reviewAsk(input: Parameters<ReviewAsk>[0]): ReturnType<ReviewAsk> {
+	const { auditQuestionnaire } = await import("./audit/index.ts");
+	return auditQuestionnaire(input);
+}
+
+export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk = reviewAsk): void {
 	const guidance = validateGuidanceFields(loadConfig().guidance);
 	const answers = registerAnswerChannel(pi);
 	pi.registerTool({
@@ -526,7 +536,7 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI): void {
 		renderResult: (result, { expanded }, theme, context) =>
 			renderAskResult(result, context?.args, theme, { expanded, isError: context?.isError ?? false }, context?.state),
 
-		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+		async execute(toolCallId, params, signal, _onUpdate, ctx) {
 			// Line-terminator normalization runs once here, ahead of validation, so
 			// every downstream consumer — validator, TUI, RPC walker, envelope, prompt
 			// event — sees the same clean text (#192).
@@ -539,8 +549,31 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI): void {
 					answers: [],
 					cancelled: true,
 					error: validation.error,
+					presentedQuestions: [],
 				});
 			}
+
+			const noPresentation = { answers: [], cancelled: true, presentedQuestions: [] };
+			let decision: Awaited<ReturnType<ReviewAsk>>;
+			try {
+				decision = signal?.aborted ? { status: "cancelled" } : await review({ pi, ctx, questions: typed.questions, signal, toolCallId });
+			} catch (error) {
+				decision = { status: "failed", message: error instanceof Error ? error.message : "review unavailable" };
+			}
+			if (signal?.aborted || decision.status === "cancelled") return buildToolResult("Ask review cancelled before publication.", noPresentation);
+			if (decision.status === "failed") return { ...buildToolResult(`Ask review failed: ${decision.message}`, { ...noPresentation, error: "audit_failed" }), isError: true };
+
+			const { questions, questionMap } = retainedQuestionsForOutcome(decision.outcome, typed.questions);
+			const displayed = { questions: questions.map((q, i) => {
+				const explanation = questionMap[i].explanation;
+				return explanation ? { ...q, question: `${explanation}\n\n${q.question}` } : q;
+			}) };
+			const rows = displayed.questions.map((q, i) => ({ originalIndex: questionMap[i].originalIndex, question: q.question }));
+			const omitted = decision.outcome.dispositions.filter(d => d.action === "resolved" || d.action === "delegate");
+			const auditNote = `Ask review (not user answers): ${JSON.stringify(omitted)}`;
+			if (!rows.length) return buildToolResult(`No questions needed a user decision. ${auditNote}`, {
+				answers: [], cancelled: false, presentedQuestions: [], audit: decision.outcome,
+			});
 
 			// RPC hosts (VSCode pendant, ACP clients like Zed/Paseo — issue #78):
 			// ui.custom() cannot render there, but the select/input dialog
@@ -551,12 +584,15 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI): void {
 			const viaRpc = (ctx as { mode?: string }).mode === "rpc" && hasDialogUI(ctx.ui);
 			// Open for inbound answers before the prompt goes out: an emitter may answer
 			// straight from its prompt listener.
-			const open = answers.open(toolCallId, typed.questions, viaRpc ? "rpc" : "tui");
+			const open = answers.open(toolCallId, displayed.questions, viaRpc ? "rpc" : "tui");
 			try {
-				// Emit event for external listeners (e.g., notification plugins)
-				emitAskUserPromptEvent(pi, typed, toolCallId);
-				if (viaRpc) return await runRpcPath(pi, ctx.ui, typed, toolCallId);
-				return await runTuiPath(pi, ctx, typed, open);
+				emitAskUserPromptEvent(pi, displayed, toolCallId);
+				const response = viaRpc ? await runRpcPath(pi, ctx.ui, displayed, toolCallId) : await runTuiPath(pi, ctx, displayed, open);
+				const result = attachPresentation(response, rows);
+				return {
+					content: omitted.length ? [...result.content, { type: "text" as const, text: auditNote }] : result.content,
+					details: { ...result.details, audit: decision.outcome },
+				};
 			} finally {
 				answers.close(open);
 			}

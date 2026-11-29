@@ -1,6 +1,6 @@
-# @juicesharp/rpiv-ask-user-question
+# pi-audit-ask
 
-[![npm version](https://img.shields.io/npm/v/@juicesharp/rpiv-ask-user-question.svg)](https://www.npmjs.com/package/@juicesharp/rpiv-ask-user-question)
+Standalone fork of [rpiv-ask-user-question](https://github.com/juicesharp/rpiv-mono/tree/main/packages/rpiv-ask-user-question). See [UPSTREAM.md](UPSTREAM.md) for the import and downstream patches.
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 <div align="center">
@@ -13,11 +13,16 @@ Let the model ask you instead of guessing. This extension gives [Pi Agent](https
 
 ## Install
 
+Use this fork **instead of** the old Ask provider: both register `ask_user_question`. From the completed checkout, install its dependencies and note the absolute path. `pi list` shows which source to remove; the example below uses the patched Git release.
+
 ```sh
-pi install npm:@juicesharp/rpiv-ask-user-question
+npm ci
+pi list
+pi remove git:github.com/xz-dev/rpiv-mono@release/ask-user-question
+pi install "$PWD"
 ```
 
-Restart your Pi session.
+Restart Pi. To roll back, run `pi remove "$PWD"` from the same checkout, reinstall the source you removed, and restart. Neither switch requires deleting the existing Ask configuration.
 
 ## Quick start
 
@@ -25,7 +30,7 @@ Nothing to set up — the tool is live as soon as Pi restarts. Hand the model a 
 
 > Add caching to the API client.
 
-Rather than picking a strategy on your behalf, the model calls `ask_user_question` and a dialog takes over the bottom of your terminal. Move with `↑`/`↓`, choose with `Enter`, press `n` to attach a note to a question or a global note from the Submit tab, or land on `Type something.` to answer in your own words. In a multi-select question, typed custom text is selected automatically and submitted together with checked options. While typing, `Shift+Enter` adds a line, `Ctrl+G` opens Pi's configured external editor, and `Ctrl+U` clears the draft; browsing another option and returning keeps what you wrote. `Esc` abandons the questionnaire entirely.
+The private reviewer first checks whether the decision is already settled or can be left to the agent. Only questions that still need you appear in the bottom dialog. Move with `↑`/`↓`, choose with `Enter`, press `n` to attach a note to a question or a global note from the Submit tab, or land on `Type something.` to answer in your own words. In a multi-select question, typed custom text is selected automatically and submitted together with checked options. While typing, `Shift+Enter` adds a line, `Ctrl+G` opens Pi's configured external editor, and `Ctrl+U` clears the draft; browsing another option and returning keeps what you wrote. `Esc` abandons the questionnaire entirely.
 
 When the questionnaire begins waiting in an interactive TTY, it emits one standard terminal BEL (`\x07`). Your terminal configuration determines whether that appears as an audible alert, a visual alert, or nothing; redirected and non-TTY output is untouched.
 
@@ -51,6 +56,8 @@ Optional. Settings live in `~/.config/rpiv-ask-user-question/config.json`; the f
 
 | Setting | What it does | Default |
 | --- | --- | --- |
+| `auditPrompt` | Replace the private reviewer's decision guidance (not the calling model's guidance or the runtime limits). | built-in audit policy |
+| `auditToolDenylist` | Additional registered tool names the reviewer cannot use. | `[]` |
 | `collapseKey` | Key that collapses and expands the dialog. Accepts Pi keybinding ids such as `alt+o`; `"off"` disables the shortcut. | `"ctrl+]"` |
 | `notesKey` | Key that opens the notes editor. Any single character, including non-Latin ones such as `т`, or a Pi keybinding id such as `ctrl+n`. | `"n"` |
 | `guidance.description` | Full replacement for the tool description the model sees. A non-empty string replaces the built-in text entirely — no merging. | built-in description |
@@ -58,7 +65,11 @@ Optional. Settings live in `~/.config/rpiv-ask-user-question/config.json`; the f
 | `guidance.promptGuidelines` | Usage guidelines given to the model, as a list of strings. | 4 built-in guidelines |
 
 ```json
-{ "collapseKey": "alt+o" }
+{
+  "auditPrompt": "Keep only unresolved decisions with user-visible consequences. Use current requirements and relevant past preferences; do not guess.",
+  "auditToolDenylist": ["bash"],
+  "collapseKey": "alt+o"
+}
 ```
 
 Malformed JSON falls back to the defaults with a warning; an individual unusable value is silently dropped back to its default. Never an error.
@@ -77,7 +88,9 @@ Malformed JSON falls back to the defaults with a warning; an individual unusable
 - Pi Agent, with an interactive terminal or an RPC/ACP host. Non-interactive runs never see the tool.
 - A terminal at least 100 columns wide for side-by-side previews; narrower terminals stack the preview under the options.
 
-No native dependencies, no compiler, no API keys — the extension makes no model calls of its own.
+The audit uses the current session's model. No separate reviewer credentials are required. If review fails, the caller receives an error; the original questionnaire is not shown. A successful review that removes every question is **not** a user cancellation.
+
+The reviewer uses Pi's nested tool permissions. It cannot ask the user itself; native `write` and `edit` are excluded. `bash` is available by default if Pi permits it, so the denylist is **not** a filesystem sandbox. Ordinary host permission dialogs still apply: the reviewer cannot approve them for you.
 
 ## Troubleshooting
 

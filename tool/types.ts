@@ -1,3 +1,4 @@
+import type { ValidatedAuditOutcome } from "../audit/result.ts";
 import { type Static, Type } from "typebox";
 import { LABELS_BY_KIND, ROW_INTENT_META } from "../state/row-intent.ts";
 
@@ -122,6 +123,7 @@ export interface QuestionAnswer {
 }
 
 export type QuestionnaireError =
+	| "audit_failed"
 	| "no_ui"
 	| "no_custom_ui"
 	| "no_questions"
@@ -134,6 +136,7 @@ export type QuestionnaireError =
 	| "stale_module_cache";
 
 export interface QuestionnaireResult {
+	audit?: ValidatedAuditOutcome;
 	/** Display order and actual wording after review. Absent on pre-audit receipts. Answers retain original indexes. */
 	presentedQuestions?: Array<{ originalIndex: number; question: string }>;
 	answers: QuestionAnswer[];

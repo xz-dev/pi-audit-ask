@@ -1,0 +1,219 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { auditQuestionnaire, type ReviewInput } from "./index.ts";
+import { validateAuditOutcome } from "./result.ts";
+import * as config from "../config.ts";
+
+const Q = [
+	{
+		header: "Scope",
+		question: "Per project?",
+		options: [
+			{ label: "A", description: "a" },
+			{ label: "B", description: "b" },
+		],
+	},
+];
+const verdict = {
+	schemaVersion: 1,
+	dispositions: [
+		{
+			questionId: "q1",
+			action: "resolved",
+			basis: "The user explicitly requested project scope.",
+		},
+	],
+};
+const call = (name: string, args: object = {}, id = name) => ({
+	type: "toolCall",
+	id,
+	name,
+	arguments: args,
+});
+const submit = () => [call("submit_question_audit", verdict)];
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0))
+		rmSync(dir, { force: true, recursive: true });
+	vi.restoreAllMocks();
+});
+
+function fixture(
+	plan: (round: number) => unknown[],
+	cfg: config.AskUserQuestionConfig = {},
+) {
+	const dir = mkdtempSync(join(tmpdir(), "ask-controls-"));
+	dirs.push(dir);
+	const parent = SessionManager.create(dir, dir);
+	parent.appendMessage({
+		role: "user",
+		content: "Inherited scope from parent.",
+		timestamp: 1,
+	});
+	vi.spyOn(config, "loadConfig").mockReturnValue(cfg);
+	const requests: Array<{
+		context: { messages: unknown[]; tools: Array<{ name: string }> };
+		options: { sessionId: string };
+	}> = [];
+	const controller = new AbortController(),
+		nested = vi.fn(async (name: string) => ({
+			result: { content: [{ type: "text", text: `evidence:${name}` }] },
+			isError: false,
+		}));
+	const off = vi.fn();
+	let hook!: (e: { parentToolCallId: string; toolName: string }) => unknown;
+	const inputs = {
+		toolCallId: "parent-ask",
+		questions: Q,
+		signal: controller.signal,
+		pi: {
+			getThinkingLevel: () => "off",
+			on: (_event: string, cb: typeof hook) => {
+				hook = cb;
+				return off;
+			},
+		},
+		ctx: {
+			sessionManager: parent,
+			model: { id: "fixture", provider: "fixture" },
+			getSystemPrompt: () => "Inherited system",
+			tools: [
+				"lookup",
+				"bash",
+				"write",
+				"edit",
+				"ask_user_question",
+				"request_user_input",
+				"wait_for_user",
+				"user_denied",
+			].map((name) => ({
+				name,
+				description: name,
+				parameters: { type: "object", properties: {} },
+			})),
+			executeTool: nested,
+			modelRegistry: {
+				streamSimple: (
+					_model: unknown,
+					context: (typeof requests)[number]["context"],
+					options: (typeof requests)[number]["options"],
+				) => {
+					requests.push({ context, options });
+					return {
+						result: async () => ({
+							role: "assistant",
+							api: "fixture",
+							model: "fixture",
+							provider: "fixture",
+							stopReason: "toolUse",
+							timestamp: Date.now(),
+							content: plan(requests.length),
+						}),
+					};
+				},
+			},
+		},
+	} as unknown as ReviewInput;
+	return {
+		run: () => auditQuestionnaire(inputs),
+		requests,
+		nested,
+		controller,
+		parent,
+		off,
+		hook: (e: Parameters<typeof hook>[0]) => hook(e),
+	};
+}
+
+it("counts rounds across attempts, not helper calls, then exposes only the private submit function", async () => {
+	const h = fixture((n) =>
+		n === 11
+			? submit()
+			: n === 4
+				? [{ type: "text", text: "not a result" }]
+				: [call("lookup", {}, "a" + n), call("lookup", {}, "b" + n)],
+	);
+	expect(await h.run()).toMatchObject({ status: "reviewed", outcome: verdict });
+	expect(h.requests).toHaveLength(11);
+	expect(h.nested).toHaveBeenCalledTimes(18);
+	expect(new Set(h.requests.map((r) => r.options.sessionId)).size).toBe(2);
+	expect(h.requests[10].context.tools.map((t) => t.name)).toEqual([
+		"submit_question_audit",
+	]);
+	expect(h.off).toHaveBeenCalledOnce();
+});
+
+it("rejects mixed result/helper batches before any effect and exhausts exactly three attempts", async () => {
+	const h = fixture(() => [call("lookup"), ...submit()]);
+	expect((await h.run()).status).toBe("failed");
+	expect(h.requests).toHaveLength(3);
+	expect(h.nested).not.toHaveBeenCalled();
+});
+
+it("uses private ancestry, a replacement policy and Pi-callable tools minus the local denylist", async () => {
+	const h = fixture((n) => (n === 1 ? [call("lookup")] : submit()), {
+		auditPrompt: "CUSTOM GUIDANCE",
+		auditToolDenylist: ["user_denied"],
+	});
+	expect((await h.run()).status).toBe("reviewed");
+	expect(h.requests[0].context.tools.map((t) => t.name)).toEqual([
+		"lookup",
+		"bash",
+		"submit_question_audit",
+	]);
+	const before = JSON.stringify(h.requests[0].context.messages);
+	expect(before).toContain("Inherited scope from parent.");
+	expect(before).toContain("CUSTOM GUIDANCE");
+	expect(before).not.toContain("Decision policy:");
+	expect(JSON.stringify(h.requests[1].context.messages)).toContain(
+		"evidence:lookup",
+	);
+	expect(h.requests[0].options.sessionId).not.toBe(h.parent.getSessionId());
+	expect(JSON.stringify(h.parent.getEntries())).not.toContain(
+		"CUSTOM GUIDANCE",
+	);
+	expect(
+		h.hook({ parentToolCallId: "parent-ask/1", toolName: "user_denied" }),
+	).toMatchObject({ block: true });
+	expect(
+		h.hook({ parentToolCallId: "unrelated", toolName: "user_denied" }),
+	).toBeUndefined();
+});
+
+it("discards a valid-looking result after cancellation without retrying", async () => {
+	const h = fixture(() => {
+		h.controller.abort();
+		return submit();
+	});
+	expect(await h.run()).toEqual({ status: "cancelled" });
+	expect(h.requests).toHaveLength(1);
+	expect(h.off).toHaveBeenCalledOnce();
+});
+
+it("does not execute an eleventh investigative round, even after re-forking", async () => {
+	const h = fixture(() => [call("lookup")]);
+	expect((await h.run()).status).toBe("failed");
+	expect(h.nested).toHaveBeenCalledTimes(10);
+	expect(h.requests.slice(10).every((r) => r.context.tools.length === 1)).toBe(
+		true,
+	);
+});
+
+it("accepts only a complete mapping with unique original ids and conditional explanations", () => {
+	const [valid] = verdict.dispositions;
+	for (const dispositions of [
+		[],
+		[valid, valid],
+		[{ ...valid, questionId: "q9" }],
+		[{ ...valid, basis: "" }],
+		[{ ...valid, explanation: "extra" }],
+		[{ ...valid, action: "keep_with_explanation" }],
+	])
+		expect(validateAuditOutcome({ schemaVersion: 1, dispositions }, Q).ok).toBe(
+			false,
+		);
+	expect(validateAuditOutcome("printed prose", Q).ok).toBe(false);
+});
