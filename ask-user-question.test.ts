@@ -150,6 +150,26 @@ describe("buildQuestionnaireResponse — cancelled", () => {
 		expect(r.details.cancelled).toBe(true);
 		expect(r.details.answers).toEqual(result.answers);
 	});
+
+	it("cancelled result preserves the presentation record, including an explicit empty one", () => {
+		const presentedQuestions = [{ originalIndex: 0, question: "Q?" }];
+		const shown = buildQuestionnaireResponse({ cancelled: true, answers: [], presentedQuestions }, params);
+		expect(shown.details.presentedQuestions).toEqual(presentedQuestions);
+		const early = buildQuestionnaireResponse({ cancelled: true, answers: [], presentedQuestions: [] }, params);
+		expect(early.details.presentedQuestions).toEqual([]);
+		expect("presentedQuestions" in early.details).toBe(true);
+		// A result without a record stays byte-identical — legacy declines gain no key.
+		const legacy = buildQuestionnaireResponse({ cancelled: true, answers: [] }, params);
+		expect("presentedQuestions" in legacy.details).toBe(false);
+	});
+
+	it("no-segments decline preserves the presentation record", () => {
+		const presentedQuestions = [{ originalIndex: 0, question: "Q?" }];
+		const r = buildQuestionnaireResponse({ cancelled: false, answers: [], presentedQuestions }, params);
+		expect(r.content[0]).toMatchObject({ text: "User declined to answer questions" });
+		expect(r.details.cancelled).toBe(true);
+		expect(r.details.presentedQuestions).toEqual(presentedQuestions);
+	});
 });
 
 describe("buildQuestionnaireResponse — completed", () => {

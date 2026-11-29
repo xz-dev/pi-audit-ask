@@ -14,7 +14,10 @@ export const ENVELOPE_SUFFIX = "You can now continue with the user's answers in 
  * still yields the answered envelope. A partial submit names the questions left blank
  * in an `unanswered:` segment (and `details.unanswered`, their indexes) so the model can
  * tell "not decided yet" from "settled" (#291); it never counts as an answer, and a fully
- * answered result stays byte-identical.
+ * answered result stays byte-identical. `presentedQuestions` rides every outcome,
+ * declines included: the transcript renderer reads it to tell what the user actually
+ * saw (`[]` when cancelled before publication), so dropping it would make a new
+ * audited receipt render as a legacy unfiltered one.
  */
 export function buildQuestionnaireResponse(result: QuestionnaireResult | null | undefined, params: QuestionParams) {
 	if (!result || result.cancelled) {
@@ -24,6 +27,7 @@ export function buildQuestionnaireResponse(result: QuestionnaireResult | null | 
 			answers: result?.answers ?? [],
 			cancelled: true,
 			...(result?.globalNote && result.globalNote.length > 0 ? { globalNote: result.globalNote } : {}),
+			...(result?.presentedQuestions !== undefined ? { presentedQuestions: result.presentedQuestions } : {}),
 		});
 	}
 	const segments: string[] = [];
@@ -35,7 +39,11 @@ export function buildQuestionnaireResponse(result: QuestionnaireResult | null | 
 	}
 	const hasGlobalNote = result.globalNote !== undefined && result.globalNote.length > 0;
 	if (segments.length === 0 && !hasGlobalNote) {
-		return buildToolResult(DECLINE_MESSAGE, { answers: result.answers, cancelled: true });
+		return buildToolResult(DECLINE_MESSAGE, {
+			answers: result.answers,
+			cancelled: true,
+			...(result.presentedQuestions !== undefined ? { presentedQuestions: result.presentedQuestions } : {}),
+		});
 	}
 	if (unanswered.length > 0) segments.push(buildUnansweredSegment(unanswered, params));
 	// Global note rides after the per-question segments: raw multiline echo (no

@@ -22,6 +22,26 @@ type RecordedQuestion = { header: string; question: string | undefined; original
 export interface AskRenderState { shown?: RecordedQuestion[] }
 
 /**
+ * The rows a persisted presentation record points at, in display order. Persisted
+ * metadata is untrusted: the index must be an integer inside the recorded questions
+ * before it may reach the array access — `original["length"]` or `original["1"]` would
+ * otherwise read an array property or nothing at all and produce a row with no header,
+ * which throws later in `visibleWidth`. A corrupt entry drops its own row; the record
+ * never falls back to the raw recorded questions, because a malformed audit record
+ * must not disclose questions the audit filtered out.
+ */
+function presentedRows(presented: unknown, original: readonly RecordedQuestion[]): RecordedQuestion[] {
+	if (!Array.isArray(presented)) return [];
+	return presented.flatMap((item) => {
+		const fields = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
+		const index = fields.originalIndex;
+		if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= original.length) return [];
+		if (typeof fields.question !== "string") return [];
+		return [{ ...(original[index] as RecordedQuestion), question: fields.question }];
+	});
+}
+
+/**
  * The questions as the session recorded them. Pi decodes a provider's double-encoded
  * `questions` before the tool runs (#244), but a replayed session hands the renderers
  * the raw recorded arguments, so they are decoded again here. A shape that is still
@@ -81,11 +101,12 @@ export function renderAskResult(
 	const details = isQuestionnaireResult(result.details) ? result.details : undefined;
 	const original = recordedQuestions(args);
 	const presented = details?.presentedQuestions;
-	const questions = presented === undefined ? original : Array.isArray(presented) ? presented.flatMap((item) => {
-		const q = item && original[item.originalIndex];
-		return q && typeof item.question === "string" ? [{ ...q, question: item.question }] : [];
-	}) : [];
-	if (state) state.shown = details && !options.isError && !details.error ? questions : [];
+	const questions = presented === undefined ? original : presentedRows(presented, original);
+	// The deferred title follows the presentation record in every outcome, errors
+	// included: a legacy receipt carries no record and keeps its original headers
+	// above the error, while a failure or early cancellation recorded after the audit
+	// ships `presentedQuestions: []` and stays neutral.
+	if (state) state.shown = questions;
 	if (options.isError || details?.error) {
 		return new WidthLines(() => [theme.fg("error", `✗ ${firstTextLine(result)}`)]);
 	}
@@ -99,20 +120,27 @@ export function renderAskResult(
 	return new WidthLines((width) =>
 		questions.length > 1
 			? tableLines(details, questions, theme, options.expanded, width)
-			: singleLines(details, questions[0]?.question, theme, options.expanded, width),
+			: singleLines(details, questions[0], theme, options.expanded, width),
 	);
 }
 
 function singleLines(
 	details: QuestionnaireResult,
-	questionText: string | undefined,
+	question: RecordedQuestion | undefined,
 	theme: Theme,
 	expanded: boolean,
 	width: number,
 ): string[] {
-	const answer = details.answers[0];
+	// Join the answer by original index like the table does: when the audit retains
+	// a single later question, `answers[0]` can be a dropped question's answer, and
+	// drawing it under the retained wording would disclose it. The `answers[0]`
+	// fallback only applies when no question row exists at all (unreadable legacy
+	// arguments), where there is no index to join on and nothing was filtered.
+	const answer = question
+		? details.answers.find((a) => a.questionIndex === question.originalIndex)
+		: details.answers[0];
 	const lines = hanging(`${theme.fg("success", "✓")} `, answerText(answer, theme), width);
-	lines.push(...detailLines(answer, expanded ? questionText : undefined, INDENT, theme, width));
+	lines.push(...detailLines(answer, expanded ? question?.question : undefined, INDENT, theme, width));
 	return [...lines, ...globalNoteLines(details, theme, width)];
 }
 
