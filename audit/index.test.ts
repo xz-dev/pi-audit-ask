@@ -182,20 +182,33 @@ it("uses private ancestry, a replacement policy and Pi-callable tools minus the 
 	expect(JSON.stringify(h.parent.getEntries())).not.toContain(
 		"CUSTOM GUIDANCE",
 	);
-	h.event("tool_execution_start", {
-		parentToolCallId: "parent-ask",
-		toolCallId: "parent-ask/1",
-		toolName: "lookup",
+});
+
+it("limits denial to the audit dispatch even for identical active parent IDs", async () => {
+	const entered = Promise.withResolvers<void>(),
+		release = Promise.withResolvers<void>();
+	const h = fixture((n) => (n === 1 ? [call("lookup")] : submit()));
+	const blockedCall = { parentToolCallId: "parent-ask/1", toolName: "write" };
+	let inside: unknown;
+	h.nested.mockImplementationOnce(async () => {
+		h.event("tool_execution_start", {
+			parentToolCallId: "parent-ask",
+			toolCallId: "parent-ask/1",
+			toolName: "lookup",
+		});
+		await Promise.resolve();
+		inside = h.hook(blockedCall);
+		entered.resolve();
+		await release.promise;
+		return { result: { content: [] }, isError: false };
 	});
-	expect(
-		h.hook({ parentToolCallId: "parent-ask/probe", toolName: "user_denied" }),
-	).toBeUndefined();
-	expect(
-		h.hook({ parentToolCallId: "parent-ask/1", toolName: "user_denied" }),
-	).toMatchObject({ block: true });
-	expect(
-		h.hook({ parentToolCallId: "unrelated", toolName: "user_denied" }),
-	).toBeUndefined();
+	const evaluating = h.run();
+	await entered.promise;
+	const outside = h.hook(blockedCall);
+	release.resolve();
+	expect((await evaluating).status).toBe("reviewed");
+	expect(inside).toMatchObject({ block: true });
+	expect(outside).toBeUndefined();
 });
 
 it("discards a valid-looking result after cancellation without retrying", async () => {

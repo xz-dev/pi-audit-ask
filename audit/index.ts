@@ -2,6 +2,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Type } from "typebox";
 import {
 	loadConfig,
@@ -58,7 +59,6 @@ export async function auditQuestionnaire({
 	ctx,
 	questions,
 	signal,
-	toolCallId,
 }: ReviewInput): Promise<ReviewResult> {
 	const config = loadConfig();
 	const denied = new Set([
@@ -89,22 +89,11 @@ export async function auditQuestionnaire({
 	let anchor: ReturnType<typeof captureAuditAnchor> | undefined;
 	let remaining = 10;
 	let lastFailure = "No valid audit result";
-	// A permitted orchestrator can itself use nested dispatch. Apply the same name policy to descendants of this Ask only.
-	const lineage = new Set([toolCallId]);
-	const unstart = pi.on("tool_execution_start", (e) => {
-		if (e.parentToolCallId && lineage.has(e.parentToolCallId))
-			lineage.add(e.toolCallId);
-	});
-	const unend = pi.on("tool_execution_end", (e) => {
-		if (e.parentToolCallId && lineage.has(e.parentToolCallId))
-			lineage.delete(e.toolCallId);
-	});
+	// Tool-call IDs are provider controlled and may collide with native nested IDs.
+	// Scope only our actual dispatch chain; siblings on the same session remain unaffected.
+	const dispatch = new AsyncLocalStorage<boolean>();
 	const unhook = pi.on("tool_call", (e) => {
-		if (
-			e.parentToolCallId &&
-			lineage.has(e.parentToolCallId) &&
-			blocked(e.toolName)
-		)
+		if (dispatch.getStore() && blocked(e.toolName))
 			return { block: true, reason: "Unavailable during private Ask review" };
 	});
 	try {
@@ -163,9 +152,9 @@ export async function auditQuestionnaire({
 						);
 					for (const call of calls) {
 						signal?.throwIfAborted();
-						const response = await ctx.executeTool(call.name, call.arguments, {
-							signal,
-						});
+						const response = await dispatch.run(true, () =>
+							ctx.executeTool(call.name, call.arguments, { signal }),
+						);
 						signal?.throwIfAborted();
 						child.appendMessage({
 							role: "toolResult",
@@ -185,7 +174,6 @@ export async function auditQuestionnaire({
 		return { status: "failed", message: lastFailure };
 	} finally {
 		unhook();
-		unend();
-		unstart();
+		dispatch.disable();
 	}
 }
