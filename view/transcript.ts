@@ -101,9 +101,8 @@ export function renderAskResult(
 	const raw = result.details;
 	const details = isQuestionnaireResult(raw) ? raw : undefined;
 	const original = recordedQuestions(args);
-	const questions = raw && typeof raw === "object" && "presentedQuestions" in raw
-		? presentedRows(raw.presentedQuestions, original)
-		: original;
+	const presented = raw && typeof raw === "object" && "presentedQuestions" in raw ? raw.presentedQuestions : undefined;
+	const questions = presented === undefined ? original : presentedRows(presented, original);
 	// The deferred title follows the presentation record in every outcome, errors
 	// included: a legacy receipt carries no record and keeps its original headers
 	// above the error, while a failure or early cancellation recorded after the audit
@@ -116,7 +115,7 @@ export function renderAskResult(
 	if (details.cancelled) {
 		return new WidthLines(() => [theme.fg("dim", `✗ ${t("transcript.no_answer", "no answer")}`)]);
 	}
-	if (details.presentedQuestions !== undefined && !questions.length) {
+	if (presented !== undefined && !questions.length) {
 		return new WidthLines(() => [theme.fg("dim", t("transcript.no_questions", "no questions to ask"))]);
 	}
 	return new WidthLines((width) =>

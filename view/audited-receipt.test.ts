@@ -38,6 +38,13 @@ function persisted<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
+it('renders an undefined optional presentation like the legacy receipt saved by JSON', () => {
+  const details = { answers: [answer], cancelled: false, presentedQuestions: undefined };
+  const saved = replay(persisted(details));
+  expect(saved.call).toBe('Ask Private · Public');
+  expect(replay(details)).toEqual(saved);
+});
+
 it('keeps the recorded presentation when the outer answer list is damaged', () => {
   const row = replay(persisted({ answers: null, cancelled: true, presentedQuestions: [] }));
   expect(row.call).toBe('Ask');
