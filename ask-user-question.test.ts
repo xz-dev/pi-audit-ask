@@ -771,15 +771,14 @@ describe("tool registration", () => {
 			},
 			args as QuestionParams,
 		);
-		const call = tool?.renderCall?.(args as never, makeTheme() as never, {} as never);
+		const context = { state: {}, args, isError: false };
+		const call = tool?.renderCall?.(args as never, makeTheme() as never, context as never);
+		expect(call?.render(80)).toEqual(["Ask"]);
 		const ok = tool?.renderResult?.(
 			answered as never,
 			{ expanded: false } as never,
 			makeTheme() as never,
-			{
-				args,
-				isError: false,
-			} as never,
+			context as never,
 		);
 		const failed = tool?.renderResult?.(
 			{ content: [{ type: "text", text: "Validation failed" }] } as never,
@@ -811,20 +810,12 @@ describe("tool registration", () => {
 			],
 			cancelled: false,
 		});
-		const draw = (args: unknown) => ({
-			call: tool?.renderCall?.(args as never, makeTheme() as never, {} as never)?.render(80),
-			result: tool
-				?.renderResult?.(
-					answered as never,
-					{ expanded: false } as never,
-					makeTheme() as never,
-					{
-						args,
-						isError: false,
-					} as never,
-				)
-				?.render(80),
-		});
+		const draw = (args: unknown) => {
+			const context = { args, state: {}, isError: false } as never;
+			const call = tool?.renderCall?.(args as never, makeTheme() as never, context);
+			const result = tool?.renderResult?.(answered as never, { expanded: false } as never, makeTheme() as never, context);
+			return { call: call?.render(80), result: result?.render(80) };
+		};
 
 		expect(draw(recorded)).toEqual({
 			call: ["Ask Transport · Types"],

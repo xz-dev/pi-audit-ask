@@ -18,7 +18,8 @@ const RECOMMENDED_SUFFIX = /\s*\(Recommended\)$/;
 type ToolResultView = { content: ReadonlyArray<{ type: string; text?: string }>; details?: unknown };
 
 /** The part of a recorded question the transcript draws. */
-type RecordedQuestion = { header: string; question: string | undefined };
+type RecordedQuestion = { header: string; question: string | undefined; originalIndex: number };
+export interface AskRenderState { shown?: RecordedQuestion[] }
 
 /**
  * The questions as the session recorded them. Pi decodes a provider's double-encoded
@@ -31,9 +32,10 @@ type RecordedQuestion = { header: string; question: string | undefined };
 function recordedQuestions(args: unknown): RecordedQuestion[] {
 	const questions: unknown = prepareQuestionArguments(args ?? {})?.questions;
 	if (!Array.isArray(questions)) return [];
-	return questions.map((q) => {
+	return questions.map((q, originalIndex) => {
 		const fields = typeof q === "object" && q !== null ? (q as Record<string, unknown>) : {};
 		return {
+			originalIndex,
 			header: typeof fields.header === "string" ? fields.header : "",
 			question: typeof fields.question === "string" ? fields.question : undefined,
 		};
@@ -54,13 +56,14 @@ class WidthLines implements Component {
 }
 
 /** `Ask Format · Migration`: the headers name the questions. */
-export function renderAskCall(args: QuestionParams | undefined, theme: Theme): Component {
-	const headers = recordedQuestions(args)
-		.map((q) => q.header)
-		.filter(Boolean);
+export function renderAskCall(args: QuestionParams | undefined, theme: Theme, state?: AskRenderState): Component {
 	const title = theme.fg("toolTitle", theme.bold("Ask"));
-	const text = headers.length > 0 ? `${title} ${theme.fg("accent", headers.join(" · "))}` : title;
-	return new WidthLines(() => [text]);
+	// Pi creates the call component before the result component, then renders both.
+	return new WidthLines(() => {
+		const questions = state ? state.shown ?? [] : recordedQuestions(args);
+		const headers = questions.map((q) => q.header).filter(Boolean);
+		return [headers.length ? `${title} ${theme.fg("accent", headers.join(" · "))}` : title];
+	});
 }
 
 /**
@@ -73,8 +76,16 @@ export function renderAskResult(
 	args: QuestionParams | undefined,
 	theme: Theme,
 	options: { expanded: boolean; isError: boolean },
+	state?: AskRenderState,
 ): Component {
 	const details = isQuestionnaireResult(result.details) ? result.details : undefined;
+	const original = recordedQuestions(args);
+	const presented = details?.presentedQuestions;
+	const questions = presented === undefined ? original : Array.isArray(presented) ? presented.flatMap((item) => {
+		const q = item && original[item.originalIndex];
+		return q && typeof item.question === "string" ? [{ ...q, question: item.question }] : [];
+	}) : [];
+	if (state) state.shown = details && !options.isError && !details.error ? questions : [];
 	if (options.isError || details?.error) {
 		return new WidthLines(() => [theme.fg("error", `✗ ${firstTextLine(result)}`)]);
 	}
@@ -82,7 +93,9 @@ export function renderAskResult(
 	if (details.cancelled) {
 		return new WidthLines(() => [theme.fg("dim", `✗ ${t("transcript.no_answer", "no answer")}`)]);
 	}
-	const questions = recordedQuestions(args);
+	if (presented !== undefined && !questions.length) {
+		return new WidthLines(() => [theme.fg("dim", t("transcript.no_questions", "no questions to ask"))]);
+	}
 	return new WidthLines((width) =>
 		questions.length > 1
 			? tableLines(details, questions, theme, options.expanded, width)
@@ -112,8 +125,8 @@ function tableLines(
 ): string[] {
 	const headerWidth = Math.max(...questions.map((q) => visibleWidth(q.header)));
 	const answerIndent = " ".repeat(INDENT.length + headerWidth + COLUMN_GAP.length);
-	const lines = questions.flatMap((q, i) => {
-		const answer = details.answers.find((a) => a.questionIndex === i);
+	const lines = questions.flatMap((q) => {
+		const answer = details.answers.find((a) => a.questionIndex === q.originalIndex);
 		const header = q.header + " ".repeat(headerWidth - visibleWidth(q.header));
 		const row = hanging(`${INDENT}${theme.fg("muted", header)}${COLUMN_GAP}`, answerText(answer, theme), width);
 		return [...row, ...detailLines(answer, expanded ? q.question : undefined, answerIndent, theme, width)];

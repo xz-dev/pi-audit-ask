@@ -522,9 +522,9 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI): void {
 		parameters: QuestionParamsSchema,
 		// Undo double-encoded nested arguments before Pi validates them (#244).
 		prepareArguments: prepareQuestionArguments,
-		renderCall: (args, theme) => renderAskCall(args, theme),
+		renderCall: (args, theme, context) => renderAskCall(args, theme, context?.state ?? {}),
 		renderResult: (result, { expanded }, theme, context) =>
-			renderAskResult(result, context?.args, theme, { expanded, isError: context?.isError ?? false }),
+			renderAskResult(result, context?.args, theme, { expanded, isError: context?.isError ?? false }, context?.state),
 
 		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
 			// Line-terminator normalization runs once here, ahead of validation, so

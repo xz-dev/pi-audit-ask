@@ -134,6 +134,8 @@ export type QuestionnaireError =
 	| "stale_module_cache";
 
 export interface QuestionnaireResult {
+	/** Display order and actual wording after review. Absent on pre-audit receipts. Answers retain original indexes. */
+	presentedQuestions?: Array<{ originalIndex: number; question: string }>;
 	answers: QuestionAnswer[];
 	cancelled: boolean;
 	/**
