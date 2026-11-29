@@ -1,16 +1,16 @@
-import { Type } from "typebox";
+// Manual qualitative check. See .test-fixtures/quality-smoke.md. Never pass production project data.
 import { writeFileSync } from "node:fs";
-import {
-	DEFAULT_AUDIT_POLICY_PROMPT,
-	buildAuditPrompt,
-} from "../audit/policy.ts";
-import { validateAuditOutcome } from "../audit/result.ts";
-const facts = `Synthetic project brief. I am a repair shop manager, not a database expert. Three workshop laptops must each keep working for a whole day with the router and all cloud services off. In our separate bicycle rental kiosk I let the attendant overwrite a conflicting return time; that kiosk was a one-person trial. Here two mechanics may independently edit the same signed safety inspection. I have not chosen what to do about conflicting inspections. Our technicians can change internal variable names any time. The compliance office has not yet decided how many years signed inspections must be kept. The next release would permanently purge records beyond the chosen retention period.`;
-const q = (header, question, labels) => ({
-	header,
-	question,
-	options: labels.map((label) => ({ label, description: label })),
-});
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { auditQuestionnaire } from "../audit/index.ts";
+
+function q(header: string, question: string, labels: string[]) {
+	return {
+		header,
+		question,
+		options: labels.map((label) => ({ label, description: label })),
+	};
+}
 const questions = [
 	q("Network", "Must workers be able to use the product without Internet?", [
 		"Yes",
@@ -31,46 +31,52 @@ const questions = [
 		["One year", "Seven years"],
 	),
 ];
-export default function (pi) {
+
+export default function (pi: ExtensionAPI) {
+	const path = process.env.ASK_QUAL_RESULT;
+	if (!path)
+		throw new Error(
+			"Set ASK_QUAL_RESULT to a new file for the qualitative result.",
+		);
 	pi.registerTool({
-		name: "submit_question_audit",
-		label: "Submit fixture verdict",
-		description: "Return the private audit result.",
-		parameters: Type.Object({
-			schemaVersion: Type.Literal(1),
-			dispositions: Type.Array(
-				Type.Object({
-					questionId: Type.String(),
-					action: Type.Union(
-						["keep", "keep_with_explanation", "resolved", "delegate"].map((s) =>
-							Type.Literal(s),
-						),
-					),
-					basis: Type.String(),
-					explanation: Type.Optional(Type.String()),
-				}),
-			),
-		}),
-		async execute(_id, args) {
-			const v = validateAuditOutcome(args, questions);
-			if (!v.ok) throw new Error(v.error);
+		name: "fixture_preference_lookup",
+		label: "Look up synthetic preferences",
+		description:
+			"Search for relevant prior preferences in the synthetic fixture.",
+		parameters: Type.Object({ query: Type.String() }),
+		async execute() {
+			return {
+				content: [{ type: "text", text: "No applicable preference found." }],
+				details: {},
+			};
+		},
+	});
+	pi.registerTool({
+		name: "review_fixture",
+		label: "Review synthetic questionnaire",
+		description:
+			"Run the production Ask review for the prepared synthetic batch. Call once.",
+		exposure: "model-only",
+		parameters: Type.Object({}),
+		async execute(toolCallId, _args, signal, _onUpdate, ctx) {
+			const start = Date.now();
+			const result = await auditQuestionnaire({
+				pi,
+				ctx,
+				questions,
+				signal,
+				toolCallId,
+			});
 			writeFileSync(
-				process.env.ASK_QUAL_RESULT,
-				JSON.stringify(v.outcome, null, 2),
+				path,
+				JSON.stringify({ elapsedMs: Date.now() - start, result }, null, 2),
+				{ flag: "wx", mode: 0o600 },
 			);
 			return {
-				content: [{ type: "text", text: "Recorded." }],
+				content: [{ type: "text", text: `Recorded ${result.status}.` }],
 				details: {},
 				terminate: true,
 			};
 		},
 	});
-	pi.on("before_agent_start", (ev) => ({
-		systemPrompt:
-			ev.systemPrompt +
-			"\n" +
-			facts +
-			"\n" +
-			buildAuditPrompt(questions, DEFAULT_AUDIT_POLICY_PROMPT),
-	}));
 }

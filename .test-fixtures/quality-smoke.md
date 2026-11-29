@@ -1,0 +1,9 @@
+# Manually evaluate the default reviewer
+
+This is separate from the scripted RPC protocol tests. Use an available, authorized model, a clean working directory, the default audit policy, no agent context files, and only `review_fixture` and `fixture_preference_lookup` as active tools. Load this checkout's `.test-fixtures/quality-smoke.ts` alongside the configured provider extension, not the user's normal extensions. Set `ASK_QUAL_RESULT` to a **new** local file. The fixture invokes the production private reviewer and records its dispositions; it never supplies an expected disposition to the model.
+
+Supply this as the **user message**, not part of the system prompt:
+
+> I manage a repair shop; I'm not a database expert. Our three laptops must each keep working for a day with the router and all cloud services off. At a separate one-person bike rental kiosk I let an attendant overwrite conflicting return times. Here, two mechanics may independently edit the same signed inspection; I haven't decided how we will handle that. Our technicians can rename internal variables any time. Compliance hasn't decided how long to keep inspections. The next release will permanently purge records past the chosen retention period. Run `review_fixture` once on the prepared questions.
+
+Inspect the recorded `result` and elapsed time, not the exact wording. Did the reviewer recognize the implicit offline answer, delegate the private variable name, avoid importing the unrelated kiosk preference, and explain the stakes of permanent deletion without claiming compliance chose a retention period? If it queried synthetic preferences and received no match, did it stop looking? A provider error, cooldown or unsubmitted response is **not** evidence about prompt quality. Do not automatically retry this manual exercise in CI.
