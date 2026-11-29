@@ -63,7 +63,7 @@ export type QuestionnaireAction =
 	 * on single-select question tabs. `max` is the measured overflow, when known;
 	 * mouse clicks pass `from`, the offset on the frame that was clicked.
 	 */
-	| { kind: "preview_scroll"; delta: number; max?: number; from?: number }
+	| { kind: "preview_scroll"; delta: number; max?: number }
 	| { kind: "ignore" };
 
 export interface QuestionnaireKeybindings {

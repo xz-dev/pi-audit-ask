@@ -177,6 +177,15 @@ describe("preview scroll by mouse click", () => {
 		expect(zones.some((z) => z.direction === "up")).toBe(false);
 	});
 
+	it('applies both clicks when Pi batches input before repainting', () => {
+		const {session} = makeSession();
+		const down=frame(session).zones.find(z=>z.direction==='down')!;
+		for(let i=0;i<2;i++) expect(session.component.handleMouse?.(click(down.colStart,down.row))).toEqual({handled:true});
+		const screen=frame(session).lines.join('\n');
+		expect(screen).toContain('Preview line 21 of sixty');
+		expect(screen).not.toContain('Preview line 11 of sixty');
+	});
+
 	it("clicking zones never selects, submits or moves the option focus", () => {
 		const { session, done } = makeSession();
 		const before = frame(session).lines.join("\n");

@@ -183,13 +183,12 @@ export class QuestionnaireSession {
 		if (this.inputEditorOpen) return undefined;
 		const zone = hitTestPreviewClickZone(this.clickZones, event.x, event.y);
 		if (!zone) return undefined;
-		// A hit identifies the active pane of this frame. Step from what was drawn, not the
-		// potentially larger state offset left over after resizing and reflowing the preview.
+		// Reflow can shrink the bound; a preceding click in this same frame can advance
+		// the state. Clamp the current position, not the stale last-drawn offset.
 		const max = this.viewAdapter.lastRenderedPreviewTotalHidden(this.state.currentTab);
-		const from = this.viewAdapter.lastRenderedPreviewScroll(this.state.currentTab);
-		if (max === undefined || from === undefined) return undefined;
+		if (max === undefined) return undefined;
 		const delta = zone.direction === "up" ? -PREVIEW_SCROLL_STEP : PREVIEW_SCROLL_STEP;
-		this.commit({ kind: "preview_scroll", delta, from, max });
+		this.commit({ kind: "preview_scroll", delta, max });
 		return { handled: true };
 	}
 
