@@ -58,8 +58,12 @@ type are likewise dropped back to their default without a warning.
 
 | Setting | What it does | Default |
 | --- | --- | --- |
+| `auditPrompt` | Replacement guidance for the private reviewer. It cannot change the runtime limits or result protocol. | built-in audit policy |
+| `auditToolDenylist` | Additional registered tool names the reviewer cannot use. | `[]` |
 | `collapseKey` | Key that collapses and expands the dialog. | `"ctrl+]"` |
 | `notesKey` | Key that opens the notes editor. | `"n"` |
+| `previewScrollUpKey` | Key that scrolls the focused preview up by one rendered row. | `"alt+k"` |
+| `previewScrollDownKey` | Key that scrolls the focused preview down by one rendered row. | `"alt+j"` |
 | `guidance.description` | Full text of the tool description the model sees. Replaces the built-in default entirely — no merging. | built-in description |
 | `guidance.promptSnippet` | One-line snippet describing the tool in the system prompt. | built-in snippet |
 | `guidance.promptGuidelines` | List of usage guidelines given to the model. | 4 built-in guidelines |
@@ -105,6 +109,16 @@ A spec that does not match the grammar, or that names a key the dialog already u
 (`space`, `enter`, `return`, `tab`, `escape`, `esc`, and the arrow keys), is rejected and
 `"n"` is used. The notes hints in the dialog name whatever key you configure.
 
+### `previewScrollUpKey` and `previewScrollDownKey`
+
+Both values use the `collapseKey` grammar, except that a bare printable character is rejected. `"off"` disables one keyboard direction without removing its click target. An explicit binding wins when it conflicts with the other direction's default; the displaced border remains clickable but no longer names the conflicting key.
+
+### `auditPrompt` and `auditToolDenylist`
+
+`auditPrompt` replaces only the reviewer's decision guidance. A non-empty string is used as written; the host still enforces the result schema, attempt limit, and tool boundary. An invalid value falls back to the built-in policy.
+
+`auditToolDenylist` accepts an array of tool names. Invalid entries are ignored. It cannot re-enable native `write`, native `edit`, or `ask_user_question`.
+
 ### `guidance.description`, `guidance.promptSnippet` and `guidance.promptGuidelines`
 
 `guidance.description` replaces the entire built-in description Pi registers for the
@@ -132,5 +146,4 @@ tool, so changes take effect on the next Pi restart.
 [`@juicesharp/rpiv-i18n`](https://www.npmjs.com/package/@juicesharp/rpiv-i18n) rather than
 by this package — see [localization.md](./localization.md).
 
-No other environment variables are read. The package makes no model calls, so it needs no
-API keys or model settings of its own.
+No other environment variables are read. The private reviewer uses the model already configured for the current Pi session; this package has no separate API-key setting.

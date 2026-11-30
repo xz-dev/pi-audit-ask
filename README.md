@@ -1,108 +1,90 @@
 # pi-audit-ask
 
-Standalone fork of [rpiv-ask-user-question](https://github.com/juicesharp/rpiv-mono/tree/main/packages/rpiv-ask-user-question). See [UPSTREAM.md](UPSTREAM.md) for the import and downstream patches.
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+A [Pi](https://github.com/badlogic/pi-mono) extension that lets the model ask structured questions—after a private review removes questions you do not need to answer. It is an MIT-licensed fork of [rpiv-ask-user-question](https://github.com/juicesharp/rpiv-mono/tree/main/packages/rpiv-ask-user-question); import details are in [UPSTREAM.md](UPSTREAM.md).
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 <div align="center">
-  <a href="https://github.com/juicesharp/rpiv-mono/tree/main/packages/rpiv-ask-user-question">
-    <img src="https://raw.githubusercontent.com/juicesharp/rpiv-mono/main/packages/rpiv-ask-user-question/docs/cover.png" alt="rpiv-ask-user-question cover: a tabbed terminal questionnaire asking Which real development task are we planning right now?, with numbered options — Bug fix, New feature, Refactor — each under a one-line description, and a footer of key hints" width="50%">
-  </a>
+  <img src="docs/cover.png" alt="A tabbed terminal questionnaire asking which development task is being planned, with numbered options and key hints" width="50%">
 </div>
-
-Let the model ask you instead of guessing. This extension gives [Pi Agent](https://github.com/badlogic/pi-mono) one tool — `ask_user_question` — that opens a terminal dialog of up to four questions with written-out options, and hands your choices back as structured data. Install it if you would rather spend fifteen seconds picking than an hour undoing a wrong assumption.
 
 ## Install
 
-Use this fork **instead of** the old Ask provider: both register `ask_user_question`. From the completed checkout, install its dependencies and note the absolute path. `pi list` shows which source to remove; the example below uses the patched Git release.
+Only one package should provide `ask_user_question`. Check the installed source, remove the old Ask provider, then install this repository:
 
 ```sh
-npm ci
 pi list
 pi remove git:github.com/xz-dev/rpiv-mono@release/ask-user-question
-pi install "$PWD"
+pi install git:github.com/xz-dev/pi-audit-ask
 ```
 
-Restart Pi. To roll back, run `pi remove "$PWD"` from the same checkout, reinstall the source you removed, and restart. Neither switch requires deleting the existing Ask configuration.
+Restart Pi. To roll back, run `pi remove git:github.com/xz-dev/pi-audit-ask`, reinstall the source you removed, and restart. Existing Ask configuration is preserved.
+
+## What it adds
+
+- **Private review before the dialog opens.** The reviewer uses the current request, earlier answers, and applicable preferences. It drops settled questions and leaves reversible internal details to the agent. If review fails, the original questions are not shown as a fallback.
+- **One-line preview scrolling.** `Alt+J` moves down and `Alt+K` moves up by one rendered row. In Pi fullscreen mode, clicking the `▼` or `▲` border does the same. Neither action changes the selected option or the terminal transcript. `PageUp` and `PageDown` are left to the terminal or transcript by default.
+- **The original structured questionnaire.** A call can contain up to four questions, each with 2–4 choices plus `Type something.` Preview panes can compare code, diagrams, or configuration. Notes, collapse, localization, and RPC/ACP hosts remain available.
 
 ## Quick start
 
-Nothing to set up — the tool is live as soon as Pi restarts. Hand the model a task with a real decision buried in it:
+Ask Pi to perform a task that contains a real decision:
 
 > Add caching to the API client.
 
-The private reviewer first checks whether the decision is already settled or can be left to the agent. Only questions that still need you appear in the bottom dialog. Move with `↑`/`↓`, choose with `Enter`, press `n` to attach a note to a question or a global note from the Submit tab, or land on `Type something.` to answer in your own words. In a multi-select question, typed custom text is selected automatically and submitted together with checked options. While typing, `Shift+Enter` adds a line, `Ctrl+G` opens Pi's configured external editor, and `Ctrl+U` clears the draft; browsing another option and returning keeps what you wrote. `Esc` abandons the questionnaire entirely.
+If the reviewer keeps a question, move with `↑`/`↓`, choose with `Enter`, and use `n` for a note. `Esc` cancels. In a multi-question dialog, `Tab` moves between questions and the Submit tab reviews the answers.
 
-When the questionnaire begins waiting in an interactive TTY, it emits one standard terminal BEL (`\x07`). Your terminal configuration determines whether that appears as an audible alert, a visual alert, or nothing; redirected and non-TTY output is untouched.
+![Single-question dialog with four numbered options and a Type something row](docs/single-question.jpg)
 
-![Single question in the dialog: the tab strip reads Feature Type, Design Tab, Testing, Release, Submit; the question Which real development task are we planning right now? sits above four numbered options — Bug fix (Recommended), New feature, Refactor, Perf tuning — each with a one-line description, followed by the appended Type something. row](https://raw.githubusercontent.com/juicesharp/rpiv-mono/main/packages/rpiv-ask-user-question/docs/single-question.jpg)
-
-When the model asks several things at once, `Tab` moves between them and a Submit tab reviews everything before it goes back:
-
-![Submit tab of a four-question dialog: a Review your answers list showing Feature Type set to Bug fix and Testing set to Unit tests plus Integration tests, a warning naming Design Tab and Release as still unanswered, a picker offering Submit answers or Cancel, and a dim bottom key-hint row including n to add a note](https://raw.githubusercontent.com/juicesharp/rpiv-mono/main/packages/rpiv-ask-user-question/docs/submit-tab.jpg)
-
-## What you get
-
-- **Typed options instead of a wall of prose** — each question carries 2-4 authored choices, and every choice comes with a description of what it means or what it costs you.
-- **You can always answer in your own words**. A `Type something.` row is appended to every question. On multi-select questions, it keeps checked options and custom text in the same answer. The row widens to the full pane while you type, keeps its multiline draft visible while you browse, and supports Pi's `Shift+Enter` newline and `Ctrl+G` external-editor flows.
-- **Compare real artifacts, not just labels** — an option can carry a markdown `preview` (ASCII mockup, code, diagram, config) that renders in a bordered box beside the option list.
-- **One interruption, not five** — up to four questions arrive in a single tabbed dialog, and the Submit tab lists your answers and names anything still blank before you commit.
-- **Notes on any answer — or on all of them** — `n` opens a multiline note editor on any question tab, and on the Submit tab it opens one global note for the whole questionnaire. Per-question notes reach the model as `user notes: <text>`, the global note as `global note: <text>`; neither marks a question answered.
-- **Read a preview one line at a time** — press `Alt+J` to scroll down or `Alt+K` to scroll up. In Pi fullscreen mode you can also click the `▼` bottom border or `▲` top border for the same one-row step. Neither action changes the selected option. In regular terminal mode, use the keys.
-- **Works outside the terminal too** — in RPC and ACP hosts such as the VS Code pendant or Zed the questionnaire walks through the host's native dialogs (notes are terminal-only and do not carry over), and in non-interactive runs the tool is removed from the model's tool list instead of failing every call.
+![Submit tab reviewing answers and naming unanswered questions](docs/submit-tab.jpg)
 
 ## Configuration
 
-Optional. Settings live in `~/.config/rpiv-ask-user-question/config.json`; the file is read, never written.
+Optional settings are read from `~/.config/rpiv-ask-user-question/config.json`. The package never writes this file.
 
-| Setting | What it does | Default |
+| Setting | Default | Purpose |
 | --- | --- | --- |
-| `auditPrompt` | Replace the private reviewer's decision guidance (not the calling model's guidance or the runtime limits). | built-in audit policy |
-| `auditToolDenylist` | Additional registered tool names the reviewer cannot use. | `[]` |
-| `collapseKey` | Key that collapses and expands the dialog. Accepts Pi keybinding ids such as `alt+o`; `"off"` disables the shortcut. | `"ctrl+]"` |
-| `notesKey` | Key that opens the notes editor. Any single character, including non-Latin ones such as `т`, or a Pi keybinding id such as `ctrl+n`. | `"n"` |
-| `guidance.description` | Full replacement for the tool description the model sees. A non-empty string replaces the built-in text entirely — no merging. | built-in description |
-| `guidance.promptSnippet` | One-line description of the tool in the system prompt — tune how eagerly the model asks. | built-in snippet |
-| `guidance.promptGuidelines` | Usage guidelines given to the model, as a list of strings. | 4 built-in guidelines |
+| `auditPrompt` | built-in policy | Replace the reviewer's decision guidance |
+| `auditToolDenylist` | `[]` | Additional tools the reviewer cannot call |
+| `previewScrollDownKey` | `"alt+j"` | Scroll a preview down one row |
+| `previewScrollUpKey` | `"alt+k"` | Scroll a preview up one row |
+| `collapseKey` | `"ctrl+]"` | Collapse or expand the dialog |
+| `notesKey` | `"n"` | Open the notes editor |
 
 ```json
 {
   "auditPrompt": "Keep only unresolved decisions with user-visible consequences. Use current requirements and relevant past preferences; do not guess.",
   "auditToolDenylist": ["bash"],
-  "collapseKey": "alt+o"
+  "previewScrollDownKey": "alt+j",
+  "previewScrollUpKey": "alt+k"
 }
 ```
 
-Malformed JSON falls back to the defaults with a warning; an individual unusable value is silently dropped back to its default. Never an error.
+The reviewer uses the model configured for the current Pi session. It cannot ask you itself. Native `write` and `edit` are always excluded, while `bash` remains available by default when Pi permits it. The denylist is therefore not a filesystem sandbox, and ordinary host permission prompts still apply.
 
-## Reference
+## Documentation
 
-- [Tool schema](https://github.com/juicesharp/rpiv-mono/blob/main/packages/rpiv-ask-user-question/docs/tool-schema.md) — parameters, limits, reserved labels, validation errors, the result envelope, and the `rpiv:ask-user:prompt` event.
-- [Keyboard and layout](docs/keyboard.md) — every key, the rows the dialog appends, notes, collapse mode, and how previews and overflow adapt to terminal size.
-- [Configuration](https://github.com/juicesharp/rpiv-mono/blob/main/packages/rpiv-ask-user-question/docs/configuration.md) — file lookup and `XDG_CONFIG_HOME`, the `collapseKey` grammar, the `guidance.*` prompt overrides, and how invalid values are handled.
-- [Hosts and runtime behavior](https://github.com/juicesharp/rpiv-mono/blob/main/packages/rpiv-ask-user-question/docs/hosts.md) — terminal vs RPC vs non-interactive, what degrades in each, and the load-failure envelopes.
-- [Localization](https://github.com/juicesharp/rpiv-mono/blob/main/packages/rpiv-ask-user-question/docs/localization.md) — the nine shipped languages, how the locale is chosen, and how to add one.
+- [Keyboard and layout](docs/keyboard.md)
+- [Configuration](docs/configuration.md)
+- [Tool schema](docs/tool-schema.md)
+- [Hosts and runtime behavior](docs/hosts.md)
+- [Localization](docs/localization.md)
 
 ## Requirements
 
 - Node.js 22 or newer.
-- Pi Agent, with an interactive terminal or an RPC/ACP host. Non-interactive runs never see the tool.
-- A terminal at least 100 columns wide for side-by-side previews; narrower terminals stack the preview under the options.
+- Pi with an interactive terminal or an RPC/ACP host. Non-interactive runs do not expose the tool.
+- At least 100 columns for side-by-side previews; narrower terminals stack the preview below the options.
 
-The audit uses the current session's model. No separate reviewer credentials are required. If review fails, the caller receives an error; the original questionnaire is not shown. A successful review that removes every question is **not** a user cancellation.
+Optional [`@juicesharp/rpiv-i18n`](https://www.npmjs.com/package/@juicesharp/rpiv-i18n) localizes the dialog chrome and adds `/languages`.
 
-The reviewer uses Pi's nested tool permissions. It cannot ask the user itself; native `write` and `edit` are excluded. `bash` is available by default if Pi permits it, so the denylist is **not** a filesystem sandbox. Ordinary host permission dialogs still apply: the reviewer cannot approve them for you.
+## Development
 
-## Troubleshooting
-
-**The model says the questionnaire UI failed to load and asks its questions as chat text.** The dialog's modules were replaced on disk while Pi was running, usually by a package-manager install touching the store. Repair the install if it is broken, then restart Pi; the failure is not recoverable inside the running process.
-
-**`Ctrl+]` does nothing.** On keyboard layouts where `]` sits on the shifted layer (Latin American among them) the default is unreachable. Set `collapseKey` to something you can type, for example `"alt+o"`.
-
-## Related
-
-- [`@juicesharp/rpiv-i18n`](https://www.npmjs.com/package/@juicesharp/rpiv-i18n) — optional; installing it renders the dialog chrome in your language and adds `/languages`.
-- [`@juicesharp/rpiv-pi`](https://www.npmjs.com/package/@juicesharp/rpiv-pi) — the umbrella package whose workflow skills use `ask_user_question` as their developer checkpoint. `/rpiv-setup` offers to install this extension.
+```sh
+npm ci
+npm test
+```
 
 ## License
 
-MIT — see [LICENSE](https://github.com/juicesharp/rpiv-mono/blob/main/packages/rpiv-ask-user-question/LICENSE).
+MIT. Copyright notices for juicesharp and xz-dev are in [LICENSE](LICENSE).

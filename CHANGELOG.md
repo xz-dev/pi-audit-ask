@@ -1,11 +1,22 @@
 # Changelog
 
-All notable changes to `@juicesharp/rpiv-ask-user-question` are documented here.
+All notable changes to pi-audit-ask are documented here. Releases through 2.16.0 were inherited from `@juicesharp/rpiv-ask-user-question`.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [2.17.0] - 2026-11-29
+
+### Added
+
+- **Private review before a questionnaire is shown.** `ask_user_question` checks the current request, earlier answers, and applicable preferences before opening a dialog. It omits settled questions, leaves reversible internal details to the agent, and can add missing context to a question that remains. Review failure does not fall back to showing the original questions.
+- **Clickable preview borders.** In Pi fullscreen mode, click the `▼` or `▲` border to scroll the focused preview without changing the selected option or the terminal transcript.
+
+### Changed
+
+- **Preview scrolling defaults to one rendered row with `Alt+J` down and `Alt+K` up.** `PageUp` and `PageDown` remain available to the terminal or transcript. Existing explicit preview-scroll bindings still take priority, including when one conflicts with a new default.
 
 ## [2.16.0] - 2026-11-26
 

@@ -1,12 +1,14 @@
 {
 	"name": "pi-audit-ask",
-	"private": true,
-	"version": "2.16.0",
-	"description": "Pi extension. A structured questionnaire the model can put to you when it would otherwise guess, with typed options instead of free-form replies.",
+	"private": false,
+	"version": "2.17.0",
+	"description": "Pi extension that privately reviews structured questions before asking you, with clickable one-line preview scrolling.",
 	"keywords": [
 		"pi-package",
 		"pi-extension",
-		"rpiv"
+		"questionnaire",
+		"ask-user",
+		"audit"
 	],
 	"type": "module",
 	"exports": {
@@ -14,15 +16,14 @@
 		"./events": "./events.ts"
 	},
 	"license": "MIT",
-	"author": "juicesharp",
+	"author": "xz-dev",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/juicesharp/rpiv-mono.git",
-		"directory": "packages/rpiv-ask-user-question"
+		"url": "git+https://github.com/xz-dev/pi-audit-ask.git"
 	},
-	"homepage": "https://github.com/juicesharp/rpiv-mono/tree/main/packages/rpiv-ask-user-question#readme",
+	"homepage": "https://github.com/xz-dev/pi-audit-ask#readme",
 	"bugs": {
-		"url": "https://github.com/juicesharp/rpiv-mono/issues"
+		"url": "https://github.com/xz-dev/pi-audit-ask/issues"
 	},
 	"publishConfig": {
 		"access": "public"
@@ -92,7 +93,7 @@
 		"view/transcript.ts"
 	],
 	"pi": {
-		"image": "https://raw.githubusercontent.com/juicesharp/rpiv-mono/main/packages/rpiv-ask-user-question/docs/cover.png",
+		"image": "docs/cover.png",
 		"extensions": [
 			"./index.ts"
 		]
