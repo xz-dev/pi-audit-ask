@@ -1,3 +1,4 @@
+import type { InquiryRejection } from "pi-extension-utils/private-inquiry-feedback";
 import type { QuestionData } from "../tool/types.ts";
 
 /** Stable batch-local question id. Ids are positional within one audited batch, never durable. */
@@ -29,7 +30,7 @@ export interface ValidatedAuditOutcome {
 
 export type AuditOutcomeValidation =
 	| { ok: true; outcome: ValidatedAuditOutcome }
-	| { ok: false; error: string };
+	| { ok: false; error: string; rejection?: Extract<InquiryRejection, { kind: "schema" }> };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -58,9 +59,9 @@ export function validateAuditOutcome(
 	if (!isRecord(value))
 		return { ok: false, error: "audit result must be an object" };
 	if (value.schemaVersion !== 1)
-		return { ok: false, error: "audit result schemaVersion must be 1" };
+		return { ok: false, error: "audit result schemaVersion must be 1", rejection: { kind: "schema", issue: "invalid", field: "schemaVersion" } };
 	if (!Array.isArray(value.dispositions))
-		return { ok: false, error: "audit result dispositions must be an array" };
+		return { ok: false, error: "audit result dispositions must be an array", rejection: { kind: "schema", issue: "invalid", field: "dispositions" } };
 
 	const expectedIds = questions.map((_, index) => auditQuestionId(index));
 	const expected = new Set(expectedIds);
@@ -94,12 +95,14 @@ export function validateAuditOutcome(
 			return {
 				ok: false,
 				error: `disposition for "${questionId}" has an unknown action`,
+				rejection: { kind: "schema", issue: "invalid", item: questionId, field: "action" },
 			};
 		}
 		if (!nonEmptyString(raw.basis))
 			return {
 				ok: false,
 				error: `disposition for "${questionId}" needs a non-empty basis`,
+				rejection: { kind: "schema", issue: "missing", item: questionId, field: "basis" },
 			};
 		const action = raw.action as AuditDispositionAction;
 		const hasExplanation = raw.explanation !== undefined;
@@ -110,6 +113,7 @@ export function validateAuditOutcome(
 			return {
 				ok: false,
 				error: `disposition for "${questionId}" needs a non-empty explanation`,
+				rejection: { kind: "schema", issue: "missing", item: questionId, field: "explanation" },
 			};
 		}
 		if (action !== "keep_with_explanation" && hasExplanation) {
@@ -133,6 +137,7 @@ export function validateAuditOutcome(
 		return {
 			ok: false,
 			error: `missing disposition for ${missing.join(", ")}`,
+			rejection: { kind: "schema", issue: "missing", item: missing[0], field: "disposition" },
 		};
 	return { ok: true, outcome: { schemaVersion: 1, dispositions } };
 }

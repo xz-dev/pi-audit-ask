@@ -38,24 +38,25 @@ function fixture(review: ReviewAsk, mode: "rpc" | "tui" = "rpc") {
 	const prompt = vi.fn(),
 		blocked = vi.fn(),
 		select = vi.fn(async () => "B"),
-		custom = vi.fn();
+		custom = vi.fn(),
+		setStatus = vi.fn();
 	bus.on(ASK_USER_PROMPT_EVENT, prompt);
 	bus.on(ASK_USER_BLOCKED_EVENT, blocked);
 	const ctx = createMockCtx({
 		hasUI: true,
 		mode,
-		ui: { select, input: vi.fn(), custom } as never,
+		ui: { select, input: vi.fn(), custom, setStatus } as never,
 	});
 	const abort = new AbortController();
-	const run = (qs = questions) =>
+	const run = (qs = questions, id = "tc") =>
 		captured.tools.get("ask_user_question")!.execute!(
-			"tc",
+			id,
 			{ questions: qs } as never,
 			abort.signal,
 			undefined,
 			ctx as never,
 		);
-	return { bus, prompt, blocked, select, custom, run, abort };
+	return { bus, prompt, blocked, select, custom, setStatus, run, abort };
 }
 
 it("does not open an external answer channel before review; publishes only the retained question to RPC", async () => {
@@ -154,6 +155,27 @@ it("does not publish on failure, cancellation, or when the batch is entirely res
 			/User declined|User has answered/,
 		);
 	}
+});
+
+it("a failed audit clears only its own review status while another call is still retrying", async () => {
+	const first = Promise.withResolvers<Awaited<ReturnType<ReviewAsk>>>();
+	const second = Promise.withResolvers<Awaited<ReturnType<ReviewAsk>>>();
+	const h = fixture(({ toolCallId, onAttempt }) => {
+		if (toolCallId === "first") return first.promise;
+		onAttempt?.(2);
+		return second.promise;
+	}, "tui");
+	const failed = h.run(questions, "first");
+	const stillReviewing = h.run(questions, "second");
+	expect(h.setStatus.mock.lastCall?.[1]).toMatch(/Reviewing questions.*Retrying review \(2\/3\)/);
+	first.resolve({ status: "failed", message: "Private review failed" });
+	expect((await failed).details).toMatchObject({ error: "audit_failed" });
+	expect(h.setStatus.mock.lastCall).toEqual(["ask-user-question", "Ask: Retrying review (2/3)"]);
+	expect(h.prompt).not.toHaveBeenCalled();
+	second.resolve({ status: "cancelled" });
+	await stillReviewing;
+	expect(h.setStatus.mock.lastCall).toEqual(["ask-user-question", undefined]);
+	expect(h.prompt).not.toHaveBeenCalled();
 });
 
 it("rejects invalid input without review, and ignores a result returned after abort", async () => {

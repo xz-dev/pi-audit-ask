@@ -3,6 +3,12 @@ import {
 	type ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
 import { AsyncLocalStorage } from "node:async_hooks";
+import {
+	buildInquiryCorrection,
+	inquiryFailureSummary,
+	type InquiryRejection,
+	runMemoryPrivateInquiry,
+} from "pi-extension-utils/private-inquiry-feedback";
 import { Type } from "typebox";
 import {
 	loadConfig,
@@ -23,6 +29,12 @@ import {
 } from "./result.ts";
 
 const SUBMIT = "submit_question_audit";
+const REVIEW_ATTEMPTS = 3;
+const INVESTIGATION_ROUNDS = 10;
+
+function invalid(rejection: InquiryRejection) {
+	return { kind: "invalid" as const, error: "Invalid private Ask submission", rejection };
+}
 const submit = {
 	name: SUBMIT,
 	description:
@@ -89,8 +101,7 @@ export async function auditQuestionnaire({
 		resolveAuditPrompt(config) ?? DEFAULT_AUDIT_POLICY_PROMPT,
 	);
 	let anchor: ReturnType<typeof captureAuditAnchor> | undefined;
-	let remaining = 10;
-	let lastFailure = "No valid audit result";
+	let remaining = INVESTIGATION_ROUNDS;
 	// Tool-call IDs are provider controlled and may collide with native nested IDs.
 	// Scope only our actual dispatch chain; siblings on the same session remain unaffected.
 	const dispatch = new AsyncLocalStorage<boolean>();
@@ -99,15 +110,25 @@ export async function auditQuestionnaire({
 			return { block: true, reason: "Unavailable during private Ask review" };
 	});
 	try {
-		for (let attempt = 0; attempt < 3; attempt++) {
-			try {
-				signal?.throwIfAborted();
-				onAttempt?.(attempt + 1);
-				anchor ??= captureAuditAnchor(ctx.sessionManager);
-				const child = createPrivateFork(anchor);
+		const result = await runMemoryPrivateInquiry<ValidatedAuditOutcome>({
+			wholeAttemptLimit: REVIEW_ATTEMPTS,
+			...(signal ? { signal } : {}),
+			onProgress: ({ wholeAttempt }) => onAttempt?.(wholeAttempt),
+			async runAttempt(_attempt, rejection) {
+				let child: ReturnType<typeof createPrivateFork>;
+				try {
+					anchor ??= captureAuditAnchor(ctx.sessionManager);
+					child = createPrivateFork(anchor);
+				} catch {
+					return { kind: "setup-error", error: "Could not create Ask review fork" };
+				}
+				const correction = rejection === undefined ? "" : buildInquiryCorrection(rejection, {
+					kind: "tool", tool: SUBMIT,
+					schemaReminder: "Submit schemaVersion 1 and exactly one complete disposition per original question. The shared investigation allowance is unchanged.",
+				});
 				child.appendMessage({
 					role: "user",
-					content: prompt,
+					content: correction ? `${prompt}\n\n${correction}` : prompt,
 					timestamp: Date.now(),
 				});
 				for (;;) {
@@ -134,25 +155,22 @@ export async function auditQuestionnaire({
 						)
 						.result();
 					signal?.throwIfAborted();
-					if (reply.stopReason === "error" || reply.stopReason === "aborted")
-						throw new Error(
-							reply.errorMessage || "Review model request failed",
-						);
+					if (reply.stopReason === "error" || reply.stopReason === "aborted") {
+						return { kind: "execution-error", error: "Ask review model request failed" };
+					}
 					child.appendMessage(reply);
 					const calls = reply.content.filter((c) => c.type === "toolCall");
 					if (calls.length === 1 && calls[0].name === SUBMIT) {
 						const verdict = validateAuditOutcome(calls[0].arguments, questions);
-						if (!verdict.ok) throw new Error(verdict.error);
-						return { status: "reviewed", outcome: verdict.outcome };
+						return verdict.ok
+							? { kind: "decision", decision: verdict.outcome }
+							: invalid(verdict.rejection ?? { kind: "schema" });
 					}
-					if (
-						terminal ||
-						!calls.length ||
-						calls.some((c) => !allowed.has(c.name))
-					)
-						throw new Error(
-							"Expected a permitted investigation batch or a single review submission",
-						);
+					const submissions = calls.filter((call) => call.name === SUBMIT).length;
+					if (submissions) return invalid({ kind: submissions > 1 ? "multiple-submissions" : "mixed-submission" });
+					if (!calls.length) return invalid({ kind: "missing-submission" });
+					if (calls.some((c) => !allowed.has(c.name))) return invalid({ kind: "forbidden-tool" });
+					if (terminal) return invalid({ kind: "evidence-budget" });
 					for (const call of calls) {
 						signal?.throwIfAborted();
 						const response = await dispatch.run(true, () =>
@@ -169,12 +187,11 @@ export async function auditQuestionnaire({
 						});
 					}
 				}
-			} catch (error) {
-				if (signal?.aborted) return { status: "cancelled" };
-				lastFailure = error instanceof Error ? error.message : "Review failed";
-			}
-		}
-		return { status: "failed", message: lastFailure };
+			},
+		});
+		if (result.kind === "decision") return { status: "reviewed", outcome: result.decision };
+		if (result.kind === "cancelled") return { status: "cancelled" };
+		return { status: "failed", message: inquiryFailureSummary(result.kind === "invalid" ? "invalid" : result.kind === "setup-error" ? "setup" : "execution") };
 	} finally {
 		unhook();
 		dispatch.disable();

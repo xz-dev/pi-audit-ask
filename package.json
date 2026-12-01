@@ -119,6 +119,7 @@
 		"vitest": "4.1.10"
 	},
 	"dependencies": {
-		"@juicesharp/rpiv-config": "^2.16.0"
+		"@juicesharp/rpiv-config": "^2.16.0",
+		"pi-extension-utils": "git+https://github.com/xz-dev/pi-extension-utils.git#7c8ff2e2184d51c556815394549d433754d10eba"
 	}
 }

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -70,7 +70,9 @@ function fixture(
 		toolName: string;
 	};
 	const handlers = new Map<string, (e: Event) => unknown>();
+	const onAttempt = vi.fn();
 	const inputs = {
+		onAttempt,
 		toolCallId: "parent-ask",
 		questions: Q,
 		signal: controller.signal,
@@ -125,6 +127,8 @@ function fixture(
 	} as unknown as ReviewInput;
 	return {
 		run: () => auditQuestionnaire(inputs),
+		onAttempt,
+		entries: () => readdirSync(dir).sort(),
 		requests,
 		nested,
 		controller,
@@ -151,6 +155,29 @@ it("counts rounds across attempts, not helper calls, then exposes only the priva
 		"submit_question_audit",
 	]);
 	expect(h.off).toHaveBeenCalledOnce();
+});
+
+it("reasks the next memory child for an omitted disposition without writing a session file", async () => {
+	const h = fixture((round) => round === 1 ? [call("submit_question_audit", { schemaVersion: 1, dispositions: [] })] : submit());
+	const before = h.entries();
+	expect(await h.run()).toMatchObject({ status: "reviewed", outcome: verdict });
+	expect(h.onAttempt.mock.calls).toEqual([[1], [2]]);
+	expect(h.requests[0].options.sessionId).not.toBe(h.requests[1].options.sessionId);
+	const retry = JSON.stringify(h.requests[1].context.messages);
+	expect(retry).toContain("Missing q1.disposition.");
+	expect(retry).toContain("Call submit_question_audit alone");
+	expect(h.entries()).toEqual(before);
+});
+
+it("does not expose provider failures in either the retry prompt or final output", async () => {
+	const h = fixture(() => { throw new Error("PROVIDER-SECRET /fake/private.jsonl"); });
+	const result = await h.run();
+	expect(result).toEqual({ status: "failed", message: "Private review ended in an execution error" });
+	expect(h.requests).toHaveLength(3);
+	expect(h.onAttempt.mock.calls).toEqual([[1], [2], [3]]);
+	for (const request of h.requests) {
+		expect(JSON.stringify(request.context.messages)).not.toMatch(/PROVIDER-SECRET|private\.jsonl|The previous response|did not match the required schema/);
+	}
 });
 
 it("rejects mixed result/helper batches before any effect and exhausts exactly three attempts", async () => {

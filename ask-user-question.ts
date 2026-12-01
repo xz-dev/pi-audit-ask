@@ -634,8 +634,8 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 							if (attempt > 1) phase(t("status.retrying", "Retrying review ({attempt}/3)").replace("{attempt}", String(attempt)));
 						},
 					});
-				} catch (error) {
-					decision = { status: "failed", message: error instanceof Error ? error.message : "review unavailable" };
+				} catch {
+					decision = { status: "failed", message: "Private review could not finish" };
 				}
 				if (signal?.aborted || decision.status === "cancelled") return buildToolResult("Ask review cancelled before publication.", {
 					...noPresentation, presentationOutcome: "cancelled_before_display",
