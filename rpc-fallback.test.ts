@@ -1,6 +1,5 @@
 import { createMockCtx, createMockPi, mockStdout } from "@juicesharp/rpiv-test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { BEL } from "./ask-user-question.ts";
 import { registerReviewedAsk as registerAskUserQuestionTool } from "./.test-fixtures/approved-ask.ts";
 import { hasDialogUI } from "./rpc-fallback.ts";
 
@@ -114,7 +113,7 @@ describe("ask_user_question.execute — RPC dialog walker (ctx.mode === 'rpc')",
 		]);
 	});
 
-	it("writes exactly one BEL after blocked=true and before the first RPC dialog", async () => {
+	it("keeps RPC blocked events but does not ring without client display confirmation", async () => {
 		const stdout = mockStdout(true);
 		try {
 			const mockEmit = vi.fn();
@@ -127,8 +126,7 @@ describe("ask_user_question.execute — RPC dialog walker (ctx.mode === 'rpc')",
 
 			await run(tool, SINGLE, ctxRpc({ select }));
 
-			expect(stdout.stdoutWrite).toHaveBeenCalledTimes(1);
-			expect(stdout.stdoutWrite).toHaveBeenCalledWith(BEL);
+			expect(stdout.stdoutWrite).not.toHaveBeenCalled();
 			expect(mockEmit).toHaveBeenNthCalledWith(2, "rpiv:ask-user:blocked", { active: true, toolCallId: "tc" });
 			expect(mockEmit).toHaveBeenNthCalledWith(3, "herdr:blocked", {
 				active: true,
@@ -136,9 +134,8 @@ describe("ask_user_question.execute — RPC dialog walker (ctx.mode === 'rpc')",
 			});
 			expect(mockEmit).toHaveBeenNthCalledWith(4, "rpiv:ask-user:blocked", { active: false, toolCallId: "tc" });
 			expect(mockEmit).toHaveBeenNthCalledWith(5, "herdr:blocked", { active: false, label: undefined });
-			expect(mockEmit.mock.invocationCallOrder[1]).toBeLessThan(stdout.stdoutWrite.mock.invocationCallOrder[0]);
-			expect(mockEmit.mock.invocationCallOrder[2]).toBeLessThan(stdout.stdoutWrite.mock.invocationCallOrder[0]);
-			expect(stdout.stdoutWrite.mock.invocationCallOrder[0]).toBeLessThan(select.mock.invocationCallOrder[0]);
+			expect(mockEmit.mock.invocationCallOrder[2]).toBeLessThan(select.mock.invocationCallOrder[0]);
+			expect(select.mock.invocationCallOrder[0]).toBeLessThan(mockEmit.mock.invocationCallOrder[3]);
 		} finally {
 			stdout.restore();
 		}

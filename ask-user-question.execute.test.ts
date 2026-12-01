@@ -1,6 +1,6 @@
 import { createMockCtx, createMockPi, mockStdout } from "@juicesharp/rpiv-test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { BEL } from "./ask-user-question.ts";
+import { BEL, registerAskUserQuestionTool as registerWithReview } from "./ask-user-question.ts";
 import { registerReviewedAsk as registerAskUserQuestionTool } from "./.test-fixtures/approved-ask.ts";
 import { MAX_QUESTIONS, type QuestionnaireResult } from "./tool/types.ts";
 
@@ -17,6 +17,27 @@ function ctxWithCustom(result: QuestionnaireResult | null) {
 	return createMockCtx({ hasUI: true, ui: { custom } as never });
 }
 
+const theme = {
+	fg: (_color: string, s: string) => s, bg: (_color: string, s: string) => s,
+	bold: (s: string) => s, strikethrough: (s: string) => s,
+};
+
+function ctxWithFrame(
+	script: (draw: () => void, done: (value: QuestionnaireResult) => void, press: (key: string) => void) => Promise<void>,
+	setStatus = vi.fn(),
+) {
+	const write = vi.fn();
+	const terminal = { columns: 100, rows: 30, write };
+	const custom = vi.fn((factory) => new Promise<QuestionnaireResult>((done, reject) => {
+		const tui = { terminal, requestRender: vi.fn(), getFocusedComponent: () => component };
+		const keys = { matches: (data: string, name: string) => data === "\r" && name === "tui.input.submit" };
+		const component = factory(tui, theme, keys, done);
+		void script(() => terminal.write(`\x1b[?2026h${component.render(100).join("\r\n")}\x1b[?2026l`), done, component.handleInput)
+			.catch(reject);
+	}));
+	return { ctx: createMockCtx({ hasUI: true, ui: { custom, setStatus } as never }), write, terminal };
+}
+
 const BASE_PARAMS = {
 	questions: [
 		{
@@ -26,6 +47,41 @@ const BASE_PARAMS = {
 		},
 	],
 };
+
+it("shows real phases and clears only the finished call's status", async () => {
+	const { pi, captured } = createMockPi();
+	const slow = Promise.withResolvers<void>();
+	const setStatus = vi.fn();
+	registerWithReview(pi, async ({ toolCallId, onAttempt }) => {
+		if (toolCallId === "slow") {
+			await slow.promise;
+			return { status: "cancelled" };
+		}
+		onAttempt?.(2);
+		return { status: "reviewed", outcome: { schemaVersion: 1, dispositions: [
+			{ questionId: "q1", action: "keep", basis: "private-reason" },
+		] } };
+	});
+	const last = () => setStatus.mock.lastCall?.[1];
+	const { ctx } = ctxWithFrame(async (draw, done) => {
+		expect(last()).toContain("Preparing questionnaire");
+		expect(last()).not.toContain("Waiting for your answer");
+		draw();
+		await Promise.resolve();
+		expect(last()).toContain("Waiting for your answer");
+		expect(last()).toContain("Reviewing questions");
+		done({ answers: [], cancelled: true });
+	}, setStatus);
+	const ask = captured.tools.get("ask_user_question")!;
+	const one = ask.execute?.("slow", BASE_PARAMS as never, undefined, undefined, ctx as never);
+	await ask.execute?.("fast", BASE_PARAMS as never, undefined, undefined, ctx as never);
+	expect(last()).toBe("Ask: Reviewing questions");
+	slow.resolve();
+	await one;
+	expect(last()).toBeUndefined();
+	expect(setStatus.mock.calls.some(([, value]) => value?.includes("Retrying review (2/3)"))).toBe(true);
+	expect(JSON.stringify(setStatus.mock.calls)).not.toMatch(/Which\?|private-reason/);
+});
 
 describe("ask_user_question.execute — early returns", () => {
 	it("returns cancelled result + ERROR_NO_UI when !hasUI", async () => {
@@ -84,32 +140,57 @@ describe("ask_user_question.execute — early returns", () => {
 });
 
 describe("ask_user_question.execute — terminal attention", () => {
-	it("writes exactly one BEL after blocked=true and immediately before the TUI wait", async () => {
+	it("rings only after the question frame, not at mount or on redraw", async () => {
 		const stdout = mockStdout(true);
 		try {
-			const mockEmit = vi.fn();
-			const { pi, captured } = createMockPi({
-				events: { emit: mockEmit, on: vi.fn(() => () => {}) },
+			const { ctx, write, terminal } = ctxWithFrame(async (draw, done) => {
+				expect(stdout.stdoutWrite).not.toHaveBeenCalled();
+				draw();
+				await Promise.resolve();
+				expect(stdout.stdoutWrite).toHaveBeenCalledExactlyOnceWith(BEL);
+				draw();
+				await Promise.resolve();
+				done({ answers: [], cancelled: true });
 			});
-			registerAskUserQuestionTool(pi);
-			const tool = captured.tools.get("ask_user_question")!;
-			const custom = vi.fn(async () => ({ answers: [], cancelled: true }));
-			const ctx = createMockCtx({ hasUI: true, ui: { custom } as never });
-
-			await tool.execute?.("tc", BASE_PARAMS as never, undefined as never, undefined as never, ctx as never);
-
+			const result = await register().execute?.("tc", BASE_PARAMS as never, undefined, undefined, ctx as never);
+			expect(result?.details).toMatchObject({ presentationOutcome: "closed_unanswered" });
+			expect(write.mock.invocationCallOrder[0]).toBeLessThan(stdout.stdoutWrite.mock.invocationCallOrder[0]);
 			expect(stdout.stdoutWrite).toHaveBeenCalledTimes(1);
-			expect(stdout.stdoutWrite).toHaveBeenCalledWith(BEL);
-			expect(mockEmit).toHaveBeenNthCalledWith(2, "rpiv:ask-user:blocked", { active: true, toolCallId: "tc" });
-			expect(mockEmit).toHaveBeenNthCalledWith(3, "herdr:blocked", {
-				active: true,
-				label: "Waiting for your answer",
+			expect(terminal.write).toBe(write);
+		} finally {
+			stdout.restore();
+		}
+	});
+
+	it("notifies when the first frame already shows a focused custom answer", async () => {
+		const { pi, captured } = createMockPi();
+		registerAskUserQuestionTool(pi);
+		const { ctx, write } = ctxWithFrame(async (draw, _done, press) => {
+			press("3"); // Type something: enter custom input before the first paint.
+			press("z");
+			draw();
+			await Promise.resolve();
+			press("\r");
+		});
+		const result = await captured.tools.get("ask_user_question")?.execute?.("tc", BASE_PARAMS as never, undefined, undefined, ctx as never);
+		expect(result?.details).toMatchObject({ cancelled: false, answers: [{ kind: "custom", answer: "z" }] });
+		expect(write.mock.calls[0]?.[0]).toContain("Which?");
+		expect(captured.eventsEmitted.get("pi:semantic-hook:v1")).toEqual([
+			{ version: 1, name: "ask-user-question-shown", values: { QUESTION_1: "Which?" } },
+		]);
+	});
+
+	it("does not ring after cancellation between mount and terminal write", async () => {
+		const stdout = mockStdout(true);
+		try {
+			const abort = new AbortController();
+			const { ctx } = ctxWithFrame(async (draw) => {
+				abort.abort();
+				draw();
 			});
-			expect(mockEmit).toHaveBeenNthCalledWith(4, "rpiv:ask-user:blocked", { active: false, toolCallId: "tc" });
-			expect(mockEmit).toHaveBeenNthCalledWith(5, "herdr:blocked", { active: false, label: undefined });
-			expect(mockEmit.mock.invocationCallOrder[1]).toBeLessThan(stdout.stdoutWrite.mock.invocationCallOrder[0]);
-			expect(mockEmit.mock.invocationCallOrder[2]).toBeLessThan(stdout.stdoutWrite.mock.invocationCallOrder[0]);
-			expect(stdout.stdoutWrite.mock.invocationCallOrder[0]).toBeLessThan(custom.mock.invocationCallOrder[0]);
+			const result = await register().execute?.("tc", BASE_PARAMS as never, abort.signal, undefined, ctx as never);
+			expect(result?.details).toMatchObject({ presentationOutcome: "cancelled_before_display", presentedQuestions: [] });
+			expect(stdout.stdoutWrite).not.toHaveBeenCalled();
 		} finally {
 			stdout.restore();
 		}
@@ -160,11 +241,11 @@ describe("ask_user_question.execute — terminal attention", () => {
 			});
 			registerAskUserQuestionTool(pi);
 			const tool = captured.tools.get("ask_user_question")!;
-			const custom = vi.fn(async () => ({
-				cancelled: false,
-				answers: [{ questionIndex: 0, question: "Which?", kind: "option", answer: "A" }],
-			}));
-			const ctx = createMockCtx({ hasUI: true, ui: { custom } as never });
+			const { ctx } = ctxWithFrame(async (draw, done) => {
+				draw();
+				await Promise.resolve();
+				done({ cancelled: false, answers: [{ questionIndex: 0, question: "Which?", kind: "option", answer: "A" }] });
+			});
 
 			const result = await tool.execute?.(
 				"tc",
@@ -181,8 +262,50 @@ describe("ask_user_question.execute — terminal attention", () => {
 				active: true,
 				label: "Waiting for your answer",
 			});
-			expect(mockEmit).toHaveBeenNthCalledWith(4, "rpiv:ask-user:blocked", { active: false, toolCallId: "tc" });
-			expect(mockEmit).toHaveBeenNthCalledWith(5, "herdr:blocked", { active: false, label: undefined });
+			expect(mockEmit).toHaveBeenNthCalledWith(4, "pi:semantic-hook:v1", {
+				version: 1, name: "ask-user-question-shown", values: { QUESTION_1: "Which?" },
+			});
+			expect(mockEmit).toHaveBeenNthCalledWith(5, "rpiv:ask-user:blocked", { active: false, toolCallId: "tc" });
+			expect(mockEmit).toHaveBeenNthCalledWith(6, "herdr:blocked", { active: false, label: undefined });
+		} finally {
+			stdout.restore();
+		}
+	});
+
+	it("bounds extended question text without splitting a Unicode pair and ignores consumer failure", async () => {
+		const prefix = "a".repeat(4094);
+		const emit = vi.fn((channel) => {
+			if (channel === "pi:semantic-hook:v1") throw new Error("consumer unavailable");
+		});
+		const { pi, captured } = createMockPi({ events: { emit, on: vi.fn(() => () => {}) } });
+		registerAskUserQuestionTool(pi);
+		const { ctx } = ctxWithFrame(async (draw, done) => {
+			draw();
+			await Promise.resolve();
+			done({ cancelled: false, answers: [{ questionIndex: 0, question: prefix, kind: "option", answer: "A" }] });
+		});
+		const questions = [{ ...BASE_PARAMS.questions[0], question: `${prefix}🐈z` }];
+		const result = await captured.tools.get("ask_user_question")?.execute?.("tc", { questions } as never, undefined, undefined, ctx as never);
+		expect(result?.details).toMatchObject({ cancelled: false, answers: [{ answer: "A" }] });
+		expect(emit).toHaveBeenCalledWith("pi:semantic-hook:v1", {
+			version: 1, name: "ask-user-question-shown", values: { QUESTION_1: `${prefix}…` },
+		});
+	});
+
+	it.each(["rpc", "fallback"])("does not notify for %s dialogs", async (mode) => {
+		const stdout = mockStdout(true);
+		try {
+			const emit = vi.fn();
+			const { pi, captured } = createMockPi({ events: { emit, on: vi.fn(() => () => {}) } });
+			registerAskUserQuestionTool(pi);
+			const select = vi.fn(async () => undefined);
+			const custom = vi.fn(async () => undefined);
+			const ctx = { ...createMockCtx({ hasUI: true, ui: { custom, select, input: vi.fn() } as never }), mode };
+			await captured.tools.get("ask_user_question")?.execute?.("tc", BASE_PARAMS as never, undefined, undefined, ctx as never);
+			expect(select).toHaveBeenCalledOnce();
+			expect(custom).toHaveBeenCalledTimes(mode === "rpc" ? 0 : 1);
+			expect(emit.mock.calls.some(([name]) => name === "pi:semantic-hook:v1")).toBe(false);
+			expect(stdout.stdoutWrite).not.toHaveBeenCalled();
 		} finally {
 			stdout.restore();
 		}
@@ -449,9 +572,12 @@ describe("ask_user_question.execute — event emission", () => {
 				}),
 			} as never,
 		});
-		await expect(
-			tool.execute?.("tc", validParams() as never, undefined as never, undefined as never, rejected as never),
-		).rejects.toThrow("UI failed");
+		const failed = await tool.execute?.("tc", validParams() as never, undefined, undefined, rejected as never);
+		expect(failed).toMatchObject({
+			content: [{ type: "text", text: "UI failed" }],
+			details: { presentationOutcome: "display_failed", answers: [], presentedQuestions: [] },
+			isError: true,
+		});
 
 		expect(mockEmit.mock.calls.filter(([name]) => name === "rpiv:ask-user:blocked")).toEqual([
 			["rpiv:ask-user:blocked", { active: true, toolCallId: "tc" }],

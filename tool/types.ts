@@ -124,6 +124,7 @@ export interface QuestionAnswer {
 
 export type QuestionnaireError =
 	| "audit_failed"
+	| "display_failed"
 	| "no_ui"
 	| "no_custom_ui"
 	| "no_questions"
@@ -137,6 +138,8 @@ export type QuestionnaireError =
 
 export interface QuestionnaireResult {
 	audit?: ValidatedAuditOutcome;
+	/** Receipt routing only; absent on older session entries. */
+	presentationOutcome?: "cancelled_before_display" | "review_failed" | "display_failed" | "closed_unanswered";
 	/** Display order and actual wording after review. Absent on pre-audit receipts. Answers retain original indexes. */
 	presentedQuestions?: Array<{ originalIndex: number; question: string }>;
 	answers: QuestionAnswer[];

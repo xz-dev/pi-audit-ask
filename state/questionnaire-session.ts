@@ -5,6 +5,7 @@ import type { QuestionData, QuestionnaireResult, QuestionParams } from "../tool/
 import type { WrappingSelectItem } from "../view/components/wrapping-select.ts";
 import { COLLAPSED_HINT_TEMPLATE, HINT_PART_CANCEL, KEY_PLACEHOLDER } from "../view/dialog-builder.ts";
 import { hitTestPreviewClickZone, type PreviewClickZone } from "../view/preview-click-zones.ts";
+import type { MarkAskFrameRow } from "../view/question-frame.ts";
 import type { QuestionnairePropsAdapter } from "../view/props-adapter.ts";
 import { buildQuestionnaire, type QuestionnaireBuilt } from "./build-questionnaire.ts";
 import { t } from "./i18n-bridge.ts";
@@ -39,6 +40,8 @@ export interface QuestionnaireSessionConfig {
 	canReopenWhileHidden: boolean;
 	/** Terminal rows → rows the dialog may render; see `QuestionnaireBuildConfig.rowBudget`. */
 	rowBudget: (terminalRows: number) => number;
+	markFrameRow?: MarkAskFrameRow;
+	explanations?: readonly (string | undefined)[];
 }
 
 export interface QuestionnaireSessionComponent {
@@ -142,6 +145,8 @@ export class QuestionnaireSession {
 					? null
 					: formatKeySpecForDisplay(this.previewScrollDownKey),
 			rowBudget: config.rowBudget,
+			markFrameRow: config.markFrameRow,
+			explanations: config.explanations,
 		});
 
 		this.notesInput = built.notesInput;

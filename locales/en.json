@@ -36,6 +36,14 @@
 
   "transcript.not_answered": "not answered",
   "transcript.no_answer": "no answer",
+  "transcript.no_questions": "no questions to ask",
+  "transcript.cancelled_before_display": "Cancelled before display",
+  "transcript.review_failed": "Question review failed",
+  "transcript.display_failed": "Could not display the questionnaire",
+  "transcript.closed_unanswered": "Closed without an answer",
 
-  "status.blocked": "Waiting for your answer"
+  "status.blocked": "Waiting for your answer",
+  "status.reviewing": "Reviewing questions",
+  "status.retrying": "Retrying review ({attempt}/3)",
+  "status.preparing": "Preparing questionnaire"
 }

@@ -108,6 +108,16 @@ export function renderAskResult(
 	// above the error, while a failure or early cancellation recorded after the audit
 	// ships `presentedQuestions: []` and stays neutral.
 	if (state) state.shown = questions;
+	switch (details?.presentationOutcome) {
+		case "cancelled_before_display":
+			return new WidthLines(() => [theme.fg("dim", t("transcript.cancelled_before_display", "Cancelled before display"))]);
+		case "review_failed":
+			return new WidthLines(() => [theme.fg("error", `✗ ${t("transcript.review_failed", "Question review failed")}`)]);
+		case "display_failed":
+			return new WidthLines(() => [theme.fg("error", `✗ ${t("transcript.display_failed", "Could not display the questionnaire")}`)]);
+		case "closed_unanswered":
+			return new WidthLines(() => [theme.fg("dim", t("transcript.closed_unanswered", "Closed without an answer"))]);
+	}
 	if (options.isError || details?.error) {
 		return new WidthLines(() => [theme.fg("error", `✗ ${firstTextLine(result)}`)]);
 	}

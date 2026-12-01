@@ -130,6 +130,25 @@ it('stays neutral on new failures that record an explicit empty presentation', (
   expect(row.receipt).toContain('✗ Error: audit failed');
 });
 
+it.each([
+  ['cancelled_before_display', 'Cancelled before display'],
+  ['review_failed', 'Question review failed'],
+  ['display_failed', 'Could not display the questionnaire'],
+  ['closed_unanswered', 'Closed without an answer'],
+])('replays distinct localized summaries for %s', (presentationOutcome, label) => {
+  const shown = presentationOutcome === 'closed_unanswered';
+  const details = {
+    answers: [], cancelled: true, presentationOutcome,
+    presentedQuestions: shown ? [{ originalIndex: 1, question: 'Public?' }] : [],
+  };
+  for (const entry of [details, persisted(details)]) {
+    const row = replay(entry, { text: 'private failure detail', isError: presentationOutcome.endsWith('failed') });
+    expect(row.call).toBe(shown ? 'Ask Public' : 'Ask');
+    expect(row.receipt).toContain(label);
+    expect(row.receipt).not.toMatch(/private failure detail|Private|Public/);
+  }
+});
+
 it('ignores malformed persisted indices instead of throwing or reverting to raw questions', () => {
   for (const originalIndex of ['length', '1', 1.5, -1, 2, NaN, null, undefined]) {
     for (const presented of [[{ originalIndex, question: 'Needed now: Public?' }], 'not an array', 3, null]) {

@@ -301,7 +301,9 @@ describe("inline presentation", () => {
 			if (fail) throw new Error("mount failed");
 			return { answers: [], cancelled: true };
 		});
-		await expect(run(twoOptions)).rejects.toThrow("mount failed");
+		await expect(run(twoOptions)).resolves.toMatchObject({
+			isError: true, details: { presentationOutcome: "display_failed", presentedQuestions: [] },
+		});
 		fail = false;
 		await run(twoOptions);
 		expect(modes).toEqual([false, false]);

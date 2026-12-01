@@ -5,6 +5,7 @@ import type { QuestionData } from "../tool/types.ts";
 import type { PreviewPaneProps } from "./components/preview/preview-pane.ts";
 import type { TabBar } from "./components/tab-bar.ts";
 import { offsetPreviewClickZones, type PreviewClickZone } from "./preview-click-zones.ts";
+import type { MarkAskFrameRow } from "./question-frame.ts";
 import { computeScrollStart, decorateOverflow } from "./scroll-window.ts";
 import type { StatefulView } from "./stateful-view.ts";
 import type { TabComponents } from "./tab-components.ts";
@@ -86,6 +87,8 @@ export interface DialogConfig {
 	 * presentation's row budget (identity for the overlay, capped for inline).
 	 */
 	getTerminalRows: () => number;
+	markFrameRow?: MarkAskFrameRow;
+	explanations?: readonly (string | undefined)[];
 	/**
 	 * Resolved collapse/expand key spec (`resolveCollapseKey` output: `"ctrl+]"`,
 	 * `"alt+o"`, or `"off"`). Construction-time config, NOT canonical state —
@@ -124,6 +127,8 @@ export class DialogView implements StatefulView<DialogProps> {
 			notesInput: config.notesInput,
 			isMulti: config.isMulti,
 			getCurrentBodyHeight: config.getCurrentBodyHeight,
+			markFrameRow: config.markFrameRow,
+			explanations: config.explanations,
 			collapseKey: config.collapseKey,
 			notesKey: config.notesKey,
 		});
@@ -174,7 +179,17 @@ export class DialogView implements StatefulView<DialogProps> {
 
 		// Build container WITHOUT residual spacer — spacer handled below based on overflow.
 		const body = strategy.bodyComponent(state);
-		const natural = this.buildContainerFromStrategy(strategy, headingRowCache, body).render(width);
+		let natural = this.buildContainerFromStrategy(strategy, headingRowCache, body).render(width);
+		const bodyFocus = () => strategy.focusedItemRowRange(width, state);
+		const markFrameRow = this.config.markFrameRow;
+		// The focused row may be an option or the editable custom answer.
+		if (markFrameRow && !onSubmit && !state.notesVisible) {
+			const start = bodyFocus()?.[0];
+			if (start !== undefined) {
+				const row = topFixed + headingHeight + start;
+				natural = natural.map((line, i) => i === row ? markFrameRow(line, "a") : line);
+			}
+		}
 		const preview = this.config.tabsByIndex[state.currentTab]?.preview;
 		const naturalZones =
 			body === preview ? offsetPreviewClickZones(preview.lastClickZones ?? [], topFixed + headingHeight) : [];
@@ -221,7 +236,7 @@ export class DialogView implements StatefulView<DialogProps> {
 		// keyboard's target, so the window follows it rather than the focused option (#317).
 		const focusedRange = state.notesVisible
 			? this.notesFocusRange(natural.slice(top, top + middleRows), strategy, width, windowRows)
-			: offsetRange(strategy.focusedItemRowRange(width, state), rowsBeforeBody);
+			: offsetRange(bodyFocus(), rowsBeforeBody);
 		const scrollStart = computeScrollStart(focusedRange, 0, windowRows, middleRows);
 		const middleStart = top + scrollStart;
 		const scrollableMiddle = natural.slice(middleStart, middleStart + windowRows);

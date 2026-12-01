@@ -44,6 +44,7 @@ import {
 } from "./tool/types.ts";
 import { validateQuestionnaire } from "./tool/validate-questionnaire.ts";
 import type { WrappingSelectItem } from "./view/components/wrapping-select.ts";
+import { watchQuestionFrame, type MarkAskFrameRow } from "./view/question-frame.ts";
 import { renderAskCall, renderAskResult } from "./view/transcript.ts";
 
 function emitAskUserPromptEvent(pi: ExtensionAPI, params: QuestionParams, toolCallId: string): void {
@@ -85,11 +86,10 @@ function rejectWithoutUi() {
 	return buildToolResult(ERROR_NO_UI, { answers: [], cancelled: true, error: "no_ui", presentedQuestions: [] });
 }
 
-/** Sequential native-dialog walker for RPC hosts; brackets it with the blocked-event pair + terminal bell. */
+/** Sequential native-dialog walker for RPC hosts; the client does not acknowledge display. */
 async function runRpcPath(pi: ExtensionAPI, ui: DialogUI, typed: QuestionParams, toolCallId: string) {
 	emitAskUserBlockedEvent(pi, true, toolCallId);
 	try {
-		emitTerminalAttention();
 		return buildQuestionnaireResponse(await runRpcQuestionnaire(ui, typed), typed);
 	} finally {
 		emitAskUserBlockedEvent(pi, false, toolCallId);
@@ -125,6 +125,21 @@ function emitTerminalAttention(): void {
 		if (process.stdout.isTTY) process.stdout.write(BEL);
 	} catch {
 		// Terminal attention is best effort; the questionnaire must still proceed.
+	}
+}
+
+function emitQuestionShown(pi: ExtensionAPI, { questions }: QuestionParams): void {
+	const values = Object.fromEntries(questions.map(({ question }, index) => {
+		// The semantic-hook consumer accepts up to 4096 UTF-16 code units per value.
+		const end = /[\uD800-\uDBFF]/.test(question.charAt(4094)) ? 4094 : 4095;
+		return [`QUESTION_${index + 1}`, question.length <= 4096 ? question : `${question.slice(0, end)}…`];
+	}));
+	try {
+		pi.events.emit("pi:semantic-hook:v1", Object.freeze({
+			version: 1, name: "ask-user-question-shown", values: Object.freeze(values),
+		}));
+	} catch {
+		// Delivery is best effort and must not interrupt the questionnaire.
 	}
 }
 
@@ -230,6 +245,9 @@ function makeSessionFactory(config: {
 	sessionRef: SessionRef;
 	open: OpenQuestionnaire;
 	Session: SessionModule["QuestionnaireSession"];
+	onMount: (tui: TUI, component: import("./state/questionnaire-session.ts").QuestionnaireSessionComponent) => void;
+	markFrameRow: MarkAskFrameRow;
+	explanations: readonly (string | undefined)[];
 }) {
 	const {
 		ctx,
@@ -295,8 +313,11 @@ function makeSessionFactory(config: {
 			previewScrollDownKey,
 			canReopenWhileHidden,
 			rowBudget: rowBudgetForHost(tui.terminal, presentation.rowBudget),
+			markFrameRow: config.markFrameRow,
+			explanations: config.explanations,
 		});
 		sessionRef.current = session;
+		config.onMount(tui, session.component);
 		return session.component;
 	};
 }
@@ -326,6 +347,8 @@ async function mountQuestionnaire(config: {
 	presentation: Presentation;
 	open: OpenQuestionnaire;
 	Session: SessionModule["QuestionnaireSession"];
+	onShown: () => void;
+	explanations: readonly (string | undefined)[];
 }): Promise<QuestionnaireResult | undefined> {
 	const { ctx, collapseKey, presentation } = config;
 	const sessionRef: SessionRef = { current: null };
@@ -355,12 +378,29 @@ async function mountQuestionnaire(config: {
 				},
 			}
 		: { overlay: false, blocked };
+	let watch: ReturnType<typeof watchQuestionFrame>;
+	let isFocused: (() => boolean) | undefined;
+	let closed = false;
 	try {
 		return await ctx.ui.custom<QuestionnaireResult>(
-			makeSessionFactory({ ...config, canReopenWhileHidden, sessionRef }),
+			makeSessionFactory({
+				...config, canReopenWhileHidden, sessionRef,
+				onMount: (tui, component) => {
+					if (closed) return;
+					isFocused = () => tui.getFocusedComponent() === component;
+					watch = watchQuestionFrame(tui, () => {
+						if (closed || !isFocused?.() || config.open.settled) return false;
+						config.onShown();
+						return true;
+					});
+				},
+				markFrameRow: (line, kind) => watch && isFocused?.() ? watch.mark(line, kind) : line,
+			}),
 			options,
 		);
 	} finally {
+		closed = true;
+		watch?.stop();
 		removeOverlayInputListener?.();
 	}
 }
@@ -383,9 +423,16 @@ async function resolveUndefinedResult(ctx: ExtensionContext, typed: QuestionPara
  * Each mount races `open.answeredEarly`, so an inbound answer accepted before any dialog
  * took it ends the call — a host that mounts later closes the dialog on sight (factory).
  */
-async function runTuiPath(pi: ExtensionAPI, ctx: ExtensionContext, typed: QuestionParams, open: OpenQuestionnaire) {
+async function runTuiPath(
+	pi: ExtensionAPI, ctx: ExtensionContext, typed: QuestionParams, open: OpenQuestionnaire,
+	signal: AbortSignal | undefined, explanations: readonly (string | undefined)[], onShown: () => void,
+) {
 	const itemsByTab: WrappingSelectItem[][] = typed.questions.map((q) => buildItemsForQuestion(q));
 	let presentation: Presentation | undefined;
+	let shown = false;
+	const cancel = () => { open.settle({ answers: [], cancelled: true }); };
+	if (signal?.aborted) cancel();
+	else signal?.addEventListener("abort", cancel, { once: true });
 
 	// Bracketed from before the load: every prompt event is followed by exactly one
 	// `{ active: false }` for its tool call, however the call ends — a remote mirror
@@ -422,6 +469,14 @@ async function runTuiPath(pi: ExtensionAPI, ctx: ExtensionContext, typed: Questi
 					presentation: p,
 					open,
 					Session: QuestionnaireSession,
+					explanations,
+					onShown: () => {
+						if (shown || signal?.aborted || open.settled) return;
+						shown = true;
+						onShown();
+						emitTerminalAttention();
+						emitQuestionShown(pi, typed);
+					},
 				}),
 				open.answeredEarly,
 			]);
@@ -429,7 +484,6 @@ async function runTuiPath(pi: ExtensionAPI, ctx: ExtensionContext, typed: Questi
 		// Pi's editor slot (#253); the overlay only while another questionnaire holds the slot,
 		// or stacked when another overlay is already on screen (see below).
 		presentation = resolvePresentation();
-		emitTerminalAttention();
 		let result = await mount(presentation);
 		if (result === YIELD_TO_OVERLAY) {
 			// Another overlay was on screen: stack on top of it instead (see mustYieldInlineSlot).
@@ -445,7 +499,12 @@ async function runTuiPath(pi: ExtensionAPI, ctx: ExtensionContext, typed: Questi
 		}
 
 		return buildQuestionnaireResponse(result, typed);
+	} catch (error) {
+		return { ...buildToolResult(error instanceof Error ? error.message : String(error), {
+			answers: [], cancelled: true, error: "display_failed",
+		}), isError: true };
 	} finally {
+		signal?.removeEventListener("abort", cancel);
 		presentation?.release?.();
 		emitAskUserBlockedEvent(pi, false, open.toolCallId);
 	}
@@ -508,6 +567,7 @@ Preview content is rendered as markdown in a monospace box. Multi-line text with
 
 export type ReviewAsk = (input: {
 	pi: ExtensionAPI; ctx: ExtensionToolContext; questions: QuestionData[]; signal?: AbortSignal; toolCallId: string;
+	onAttempt?: (attempt: number) => void;
 }) => Promise<{ status: "reviewed"; outcome: ValidatedAuditOutcome } | { status: "cancelled" } | { status: "failed"; message: string }>;
 
 async function reviewAsk(input: Parameters<ReviewAsk>[0]): ReturnType<ReviewAsk> {
@@ -518,6 +578,17 @@ async function reviewAsk(input: Parameters<ReviewAsk>[0]): ReturnType<ReviewAsk>
 export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk = reviewAsk): void {
 	const guidance = validateGuidanceFields(loadConfig().guidance);
 	const answers = registerAnswerChannel(pi);
+	const statuses = new Map<string, string>();
+	function setPhase(ctx: ExtensionToolContext, toolCallId: string, label?: string) {
+		if ((ctx as { mode?: string }).mode === "rpc" || typeof ctx.ui.setStatus !== "function") return;
+		if (label) statuses.set(toolCallId, label);
+		else statuses.delete(toolCallId);
+		const counts = new Map<string, number>();
+		for (const status of statuses.values()) counts.set(status, (counts.get(status) ?? 0) + 1);
+		const summary = [...counts].map(([status, count]) => count === 1 ? status : `${count}× ${status}`).join(" · ");
+		try { ctx.ui.setStatus("ask-user-question", summary ? `Ask: ${summary}` : undefined); }
+		catch { /* A status update must not interrupt Ask. */ }
+	}
 	pi.registerTool({
 		name: ASK_USER_QUESTION_TOOL_NAME,
 		label: "Ask User Question",
@@ -551,48 +622,70 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 				});
 			}
 
-			const noPresentation = { answers: [], cancelled: true, presentedQuestions: [] };
-			let decision: Awaited<ReturnType<ReviewAsk>>;
+			const phase = (label?: string) => setPhase(ctx, toolCallId, label);
+			phase(t("status.reviewing", "Reviewing questions"));
 			try {
-				decision = signal?.aborted ? { status: "cancelled" } : await review({ pi, ctx, questions: typed.questions, signal, toolCallId });
-			} catch (error) {
-				decision = { status: "failed", message: error instanceof Error ? error.message : "review unavailable" };
-			}
-			if (signal?.aborted || decision.status === "cancelled") return buildToolResult("Ask review cancelled before publication.", noPresentation);
-			if (decision.status === "failed") return { ...buildToolResult(`Ask review failed: ${decision.message}`, { ...noPresentation, error: "audit_failed" }), isError: true };
+				const noPresentation = { answers: [], cancelled: true, presentedQuestions: [] };
+				let decision: Awaited<ReturnType<ReviewAsk>>;
+				try {
+					decision = signal?.aborted ? { status: "cancelled" } : await review({
+						pi, ctx, questions: typed.questions, signal, toolCallId,
+						onAttempt: attempt => {
+							if (attempt > 1) phase(t("status.retrying", "Retrying review ({attempt}/3)").replace("{attempt}", String(attempt)));
+						},
+					});
+				} catch (error) {
+					decision = { status: "failed", message: error instanceof Error ? error.message : "review unavailable" };
+				}
+				if (signal?.aborted || decision.status === "cancelled") return buildToolResult("Ask review cancelled before publication.", {
+					...noPresentation, presentationOutcome: "cancelled_before_display",
+				});
+				if (decision.status === "failed") return { ...buildToolResult(`Ask review failed: ${decision.message}`, {
+					...noPresentation, error: "audit_failed", presentationOutcome: "review_failed",
+				}), isError: true };
 
-			const { questions, questionMap } = retainedQuestionsForOutcome(decision.outcome, typed.questions);
-			const displayed = { questions: questions.map((q, i) => {
-				const explanation = questionMap[i].explanation;
-				return explanation ? { ...q, question: `${explanation}\n\n${q.question}` } : q;
-			}) };
-			const rows = displayed.questions.map((q, i) => ({ originalIndex: questionMap[i].originalIndex, question: q.question }));
-			const omitted = decision.outcome.dispositions.filter(d => d.action === "resolved" || d.action === "delegate");
-			const auditNote = `Ask review (not user answers): ${JSON.stringify(omitted)}`;
-			if (!rows.length) return buildToolResult(`No questions needed a user decision. ${auditNote}`, {
-				answers: [], cancelled: false, presentedQuestions: [], audit: decision.outcome,
-			});
+				const { questions, questionMap } = retainedQuestionsForOutcome(decision.outcome, typed.questions);
+				const displayed = { questions: questions.map((q, i) => {
+					const explanation = questionMap[i].explanation;
+					return explanation ? { ...q, question: `${explanation}\n\n${q.question}` } : q;
+				}) };
+				const rows = displayed.questions.map((q, i) => ({ originalIndex: questionMap[i].originalIndex, question: q.question }));
+				const omitted = decision.outcome.dispositions.filter(d => d.action === "resolved" || d.action === "delegate");
+				const auditNote = `Ask review (not user answers): ${JSON.stringify(omitted)}`;
+				if (!rows.length) return buildToolResult(`No questions needed a user decision. ${auditNote}`, {
+					answers: [], cancelled: false, presentedQuestions: [], audit: decision.outcome,
+				});
 
-			// RPC hosts (VSCode pendant, ACP clients like Zed/Paseo — issue #78):
-			// ui.custom() cannot render there, but the select/input dialog
-			// sub-protocol works. Hosts that advertise ctx.mode (pi ≥0.79) route to
-			// the sequential dialog walker up front, skipping the TUI render-graph
-			// import entirely; RPC builds that predate ctx.mode are caught by the
-			// custom()-resolved-undefined backstop below. See ./rpc-fallback.ts.
-			const viaRpc = (ctx as { mode?: string }).mode === "rpc" && hasDialogUI(ctx.ui);
-			// Open for inbound answers before the prompt goes out: an emitter may answer
-			// straight from its prompt listener.
-			const open = answers.open(toolCallId, displayed.questions, viaRpc ? "rpc" : "tui");
-			try {
-				emitAskUserPromptEvent(pi, displayed, toolCallId);
-				const response = viaRpc ? await runRpcPath(pi, ctx.ui, displayed, toolCallId) : await runTuiPath(pi, ctx, displayed, open);
-				const result = attachPresentation(response, rows);
-				return {
-					content: omitted.length ? [...result.content, { type: "text" as const, text: auditNote }] : result.content,
-					details: { ...result.details, audit: decision.outcome },
-				};
+				// Explicit RPC hosts skip the lazy TUI import; older hosts can fall back after custom().
+				const viaRpc = (ctx as { mode?: string }).mode === "rpc" && hasDialogUI(ctx.ui);
+				phase(t("status.preparing", "Preparing questionnaire"));
+				// A listener can answer immediately after receiving the audited prompt.
+				const open = answers.open(toolCallId, displayed.questions, viaRpc ? "rpc" : "tui");
+				try {
+					emitAskUserPromptEvent(pi, displayed, toolCallId);
+					let shown = false;
+					const response = viaRpc
+						? await runRpcPath(pi, ctx.ui, displayed, toolCallId)
+						: await runTuiPath(pi, ctx, displayed, open, signal, questionMap.map(q => q.explanation), () => {
+							shown = true;
+							phase(blockedMessage());
+						});
+					let presentationOutcome: QuestionnaireResult["presentationOutcome"];
+					if (response.details.error) presentationOutcome = "display_failed";
+					else if (open.host === "tui" && response.details.cancelled && response.details.answers.length === 0) {
+						presentationOutcome = shown ? "closed_unanswered" : "cancelled_before_display";
+					}
+					const result = attachPresentation(response, !shown && presentationOutcome ? [] : rows);
+					return {
+						...("isError" in response && response.isError ? { isError: true } : {}),
+						content: omitted.length ? [...result.content, { type: "text" as const, text: auditNote }] : result.content,
+						details: { ...result.details, audit: decision.outcome, ...(presentationOutcome && { presentationOutcome }) },
+					};
+				} finally {
+					answers.close(open);
+				}
 			} finally {
-				answers.close(open);
+				phase();
 			}
 		},
 	});

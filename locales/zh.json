@@ -35,6 +35,14 @@
 
   "transcript.not_answered": "未回答",
   "transcript.no_answer": "无回答",
+  "transcript.no_questions": "审核后无需提问",
+  "transcript.cancelled_before_display": "显示前已取消",
+  "transcript.review_failed": "问题审核失败",
+  "transcript.display_failed": "无法显示问卷",
+  "transcript.closed_unanswered": "关闭问卷，未作答",
 
-  "status.blocked": "等待你的回答"
+  "status.blocked": "等待你的回答",
+  "status.reviewing": "正在审核问题",
+  "status.retrying": "正在重试审核（第 {attempt}/3 次）",
+  "status.preparing": "正在准备问卷"
 }

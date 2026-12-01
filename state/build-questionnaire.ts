@@ -18,6 +18,7 @@ import { TabBar } from "../view/components/tab-bar.ts";
 import type { WrappingSelectItem, WrappingSelectTheme } from "../view/components/wrapping-select.ts";
 import { DialogView } from "../view/dialog-builder.ts";
 import type { PreviewClickZone } from "../view/preview-click-zones.ts";
+import type { MarkAskFrameRow } from "../view/question-frame.ts";
 import { QuestionnairePropsAdapter } from "../view/props-adapter.ts";
 import type { StatefulView } from "../view/stateful-view.ts";
 import type { TabBodyHeights, TabComponents } from "../view/tab-components.ts";
@@ -60,6 +61,8 @@ export interface QuestionnaireBuildConfig {
 	 * inside `getTerminalRows`, so `DialogView`'s overflow partition is mode-agnostic.
 	 */
 	rowBudget: (terminalRows: number) => number;
+	markFrameRow?: MarkAskFrameRow;
+	explanations?: readonly (string | undefined)[];
 }
 
 export interface QuestionnaireBuilt {
@@ -123,6 +126,8 @@ export function buildQuestionnaire(config: QuestionnaireBuildConfig): Questionna
  */
 class QuestionnaireBuilder {
 	private readonly tui: QuestionnaireBuildConfig["tui"];
+	private readonly markFrameRow: QuestionnaireBuildConfig["markFrameRow"];
+	private readonly explanations: QuestionnaireBuildConfig["explanations"];
 	private readonly theme: Theme;
 	private readonly questions: readonly QuestionData[];
 	private readonly itemsByTab: ReadonlyArray<readonly WrappingSelectItem[]>;
@@ -144,6 +149,8 @@ class QuestionnaireBuilder {
 
 	constructor(config: QuestionnaireBuildConfig) {
 		this.tui = config.tui;
+		this.markFrameRow = config.markFrameRow;
+		this.explanations = config.explanations;
 		this.theme = config.theme;
 		this.questions = config.questions;
 		this.itemsByTab = config.itemsByTab;
@@ -292,6 +299,8 @@ class QuestionnaireBuilder {
 				getBodyHeight: heights.global,
 				getCurrentBodyHeight: heights.current,
 				getTerminalRows: this.getTerminalRows,
+				markFrameRow: this.markFrameRow,
+				explanations: this.explanations,
 				collapseKey: this.collapseKey,
 				notesKey: this.notesKey,
 			},

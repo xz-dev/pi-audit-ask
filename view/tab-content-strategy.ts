@@ -6,6 +6,7 @@ import { selectSavedNote } from "../state/selectors/derivations.ts";
 import { formatAnswerScalar } from "../tool/format-answer.ts";
 import type { QuestionData } from "../tool/types.ts";
 import type { PreviewPane, PreviewPaneProps } from "./components/preview/preview-pane.ts";
+import type { MarkAskFrameRow } from "./question-frame.ts";
 import type { DialogState } from "./dialog-builder.ts";
 import {
 	HINT_PART_CANCEL,
@@ -94,6 +95,8 @@ export interface QuestionTabStrategyConfig {
 	notesInput: Editor;
 	isMulti: boolean;
 	getCurrentBodyHeight: (width: number) => number;
+	markFrameRow?: MarkAskFrameRow;
+	explanations?: readonly (string | undefined)[];
 	/** Resolved collapse key spec (`"ctrl+]"`, `"alt+o"`, or `"off"`). Drives the footer's collapse hint. */
 	collapseKey: string;
 	/** Resolved notes key (`resolveNotesKey` output). Named by the footer's notes hint. */
@@ -115,7 +118,15 @@ export class QuestionTabStrategy implements TabContentStrategy {
 			out.push(new Spacer(1));
 		}
 		if (question) {
-			out.push(new Text(this.config.theme.bold(question.question), 1, 0));
+			const explanation = this.config.explanations?.[state.currentTab];
+			if (explanation) out.push(new Text(this.config.theme.bold(explanation), 1, 0), new Spacer(1));
+			const wording = explanation ? question.question.slice(explanation.length + 2) : question.question;
+			const text = new Text(this.config.theme.bold(wording), 1, 0);
+			const mark = this.config.markFrameRow;
+			out.push(mark ? {
+				render: (width) => text.render(width).map(line => mark(line, "q")),
+				invalidate: () => text.invalidate(),
+			} : text);
 			out.push(new Spacer(1));
 		}
 		return out;

@@ -48,6 +48,7 @@ export interface ReviewInput {
 	questions: QuestionData[];
 	signal?: AbortSignal;
 	toolCallId: string;
+	onAttempt?: (attempt: number) => void;
 }
 type ReviewResult =
 	| { status: "reviewed"; outcome: ValidatedAuditOutcome }
@@ -59,6 +60,7 @@ export async function auditQuestionnaire({
 	ctx,
 	questions,
 	signal,
+	onAttempt,
 }: ReviewInput): Promise<ReviewResult> {
 	const config = loadConfig();
 	const denied = new Set([
@@ -100,6 +102,7 @@ export async function auditQuestionnaire({
 		for (let attempt = 0; attempt < 3; attempt++) {
 			try {
 				signal?.throwIfAborted();
+				onAttempt?.(attempt + 1);
 				anchor ??= captureAuditAnchor(ctx.sessionManager);
 				const child = createPrivateFork(anchor);
 				child.appendMessage({

@@ -86,6 +86,7 @@
 		"view/dialog-copy.ts",
 		"view/preview-click-zones.ts",
 		"view/props-adapter.ts",
+		"view/question-frame.ts",
 		"view/scroll-window.ts",
 		"view/stateful-view.ts",
 		"view/tab-components.ts",
