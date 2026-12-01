@@ -10,4 +10,18 @@ The check packs with npm, installs the archive into a temporary consumer project
 
 Four scripted conversations cover one retained decision, an entirely resolved batch, denied parent authorization, and a `--no-session` parent with image blocking enabled. The ephemeral case also tries a denied tool from inside the permitted lookup and checks Pi's native dispatch returns the audit denial. The fixture checks parent context in the child's request, the evidence tool result, the child tool list, parent call ID and final answer indexes. With the bridge enabled it also checks the actual wait-start/wait-finish events (none for the entirely resolved batch). These deterministic tests check integration, not the judgment quality of any particular model.
 
+## Verify terminal display and notification ordering
+
+Run from the checkout with tmux and a Pi executable available:
+
+```sh
+PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --status --preview
+PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --overlay --regular
+PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --partial
+PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --scrollback
+PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --early-answer
+```
+
+The fixture captures the raw PTY stream as well as the displayed pane. `--status` forces a real retry, `--partial` waits without notifying while only one of the question text or option row fits, `--scrollback` checks that a regular-screen write does not count if the question scrolls out of the committed viewport, and `--preview` verifies that preview clicks still scroll without submitting an answer. Set `ASK_SMOKE_NOTIFY=/absolute/path/to/pi-notify/index.ts` to run the migrated example through that consumer with two local delivery sinks. The fixture never loads your personal configuration or contacts live notification services.
+
 `fake-provider.mjs` adapts the local SSE fixture from `xz-dev/pi-reflect-watchdog`; its license is included alongside it.

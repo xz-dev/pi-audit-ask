@@ -34,6 +34,8 @@ Ask Pi to perform a task that contains a real decision:
 
 If the reviewer keeps a question, move with `↑`/`↓`, choose with `Enter`, and use `n` for a note. `Esc` cancels. In a multi-question dialog, `Tab` moves between questions and the Submit tab reviews the answers.
 
+The TUI status tells you when Ask is reviewing, retrying, preparing the questionnaire, or waiting for you. The bell rings only when the final questionnaire appears. If you use pi-notify, [migrate the tool-start binding](docs/notifications.md) to avoid alerts before review.
+
 ![Single-question dialog with four numbered options and a Type something row](docs/single-question.jpg)
 
 ![Submit tab reviewing answers and naming unanswered questions](docs/submit-tab.jpg)
