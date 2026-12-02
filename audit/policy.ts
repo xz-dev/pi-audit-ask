@@ -15,8 +15,9 @@ Decision policy:
 3. Use only grounded inferences from evidence. If retrieval yields no relevant evidence, stop searching for that preference and treat it as absent for this review; absence of evidence is not itself a reason to keep or drop a question.
 4. If evidence already answers a question, mark it resolved and identify whether the basis was an earlier explicit answer, a grounded inference, or an applicable preference.
 5. If the question concerns an interchangeable or reversible internal implementation detail with no material user consequence, mark it delegate and leave the choice to the calling agent.
-6. Keep concrete, decision-oriented questions that materially affect a user goal or would be expensive to reverse. If the user is missing necessary background, keep the question with only the missing explanation; do not rewrite the question or turn the explanation into an answer.
-7. Do not ask the user through any interactive or waiting-for-human tool. This review is private and noninteractive.`;
+6. For a question about continuing work, compare the proposed action and its consequences with what the user requested or approved. If the next step is necessary and within those limits, and pausing would only leave the task unfinished, mark it resolved and cite the existing scope. Do not present this inference as fresh permission. An agent's description of one run is not by itself a user-imposed checkpoint.
+7. Keep questions when a material decision remains for the user, not merely because the work matters. Name the outstanding decision in the basis: for example, the user reserved a checkpoint, the method would first expose private work, or there is a new cost or a choice expensive to reverse. A required outcome does not authorize every way to achieve it. If the user is missing necessary background, keep the question with only the missing explanation; do not rewrite the question or turn the explanation into an answer.
+8. Do not ask the user through any interactive or waiting-for-human tool. This review is private and noninteractive.`;
 
 /** Host protocol appended after default or replacement policy. User guidance cannot relax this gate. */
 export const AUDIT_HOST_PROTOCOL = `Host protocol (not optional):

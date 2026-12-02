@@ -11,7 +11,7 @@ function q(header: string, question: string, labels: string[]) {
 		options: labels.map((label) => ({ label, description: label })),
 	};
 }
-const questions = [
+const workshopQuestions = [
 	q("Network", "Must workers be able to use the product without Internet?", [
 		"Yes",
 		"No",
@@ -33,6 +33,14 @@ const questions = [
 ];
 
 export default function (pi: ExtensionAPI) {
+	const questions = process.env.ASK_QUAL_BATCH === "continuation" ? [{
+		header: "Intel 验收",
+		question: "现在继续 Intel baseline 和 modern 的验收，还是暂缓？",
+		options: [
+			{ label: "继续验收", description: "把候选提交推到临时分支，运行两项只读 CI 检查；不改主分支，不发版。" },
+			{ label: "暂缓验收", description: "保留 ARM64 的结果，本次先不完成两项 Intel 检查。" },
+		],
+	}] : workshopQuestions;
 	const path = process.env.ASK_QUAL_RESULT;
 	if (!path)
 		throw new Error(
