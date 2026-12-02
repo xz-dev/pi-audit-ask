@@ -17,11 +17,15 @@ Run from the checkout with tmux and a Pi executable available:
 ```sh
 PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --status --preview
 PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --overlay --regular
+PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --reopen
+PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --editor-failure --history
 PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --partial
 PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --scrollback
 PI_BIN=/absolute/path/to/pi node .test-fixtures/pack-smoke/terminal.mjs --early-answer
 ```
 
 The fixture captures the raw PTY stream as well as the displayed pane. `--status` forces a real retry, `--partial` waits without notifying while only one of the question text or option row fits, `--scrollback` checks that a regular-screen write does not count if the question scrolls out of the committed viewport, and `--preview` verifies that preview clicks still scroll without submitting an answer. Set `ASK_SMOKE_NOTIFY=/absolute/path/to/pi-notify/index.ts` to run the migrated example through that consumer with two local delivery sinks. The fixture never loads your personal configuration or contacts live notification services.
+
+`--reopen` uses deterministic review verdicts for two concurrent calls to verify the hidden overlay's reopening hint. `--editor-failure --history` checks that the card shows the error, the draft remains editable, and a reopened session shows only the answer.
 
 `fake-provider.mjs` adapts the local SSE fixture from `xz-dev/pi-reflect-watchdog`; its license is included alongside it.
