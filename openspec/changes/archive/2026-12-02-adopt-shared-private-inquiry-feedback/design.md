@@ -1,6 +1,6 @@
 ## Context
 
-`audit/index.ts` currently drives `streamSimple`, `submit_question_audit` and nested tool dispatch; `audit/fork.ts` captures active ancestry and creates native in-memory children. `ask-user-question.ts` publishes and opens answer channels only after an accepted review. See the [shared contract](https://github.com/xz-dev/pi-extension-utils/blob/main/openspec/changes/archive/2026-12-02-share-private-inquiry-feedback/design.md) and the existing [`question-audit` contract](../../fork-and-audit-ask/specs/question-audit/spec.md).
+`audit/index.ts` currently drives `streamSimple`, `submit_question_audit` and nested tool dispatch; `audit/fork.ts` captures active ancestry and creates native in-memory children. `ask-user-question.ts` publishes and opens answer channels only after an accepted review. See the [shared contract](https://github.com/xz-dev/pi-extension-utils/blob/main/openspec/changes/archive/2026-12-02-share-private-inquiry-feedback/design.md) and the existing [`question-audit` contract](../../../specs/question-audit/spec.md).
 
 ## Goals / Non-Goals
 

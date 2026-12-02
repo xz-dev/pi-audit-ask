@@ -1,0 +1,68 @@
+# question-audit Specification
+
+## Purpose
+
+Prevent unnecessary interruptions while preserving the user's authority over consequential choices. Review every proposed question privately before notifying any human or opening any answer channel.
+
+## Requirements
+
+### Requirement: Review the batch before publishing it
+For each valid, presentable Ask call, the plugin SHALL review the batch in a private fork of the current effective session, require one disposition per original question, and publish only the retained questions in original order. TUI, RPC and external answer channels SHALL agree on the displayed questions. Review judgments SHALL remain separate from human answers.
+
+#### Scenario: A mixed batch is reduced
+- **WHEN** one question is already answered and another needs a human decision
+- **THEN** only the latter is published and answerable; its answer maps to its original question, while the first question's disposition and basis are returned to the calling agent, not recorded as a new user response.
+
+#### Scenario: No question survives or the call is cancelled
+- **WHEN** the audit drops every question, or the call is cancelled before publication
+- **THEN** no questionnaire, prompt event or waiting-for-user signal is emitted; the caller can distinguish a completed audit with no questions from a cancelled call.
+
+### Requirement: Default review policy
+The default policy SHALL evaluate necessity per question using the current request, explicit or implied prior answers and applicable historical preferences, including evidence from other sessions or projects obtainable through available tools. No relevant evidence found SHALL mean no preference for this review, without exhaustive search or durable attribution. Reversible internal details that do not affect a user goal SHALL be delegated to the agent.
+
+#### Scenario: Different kinds of evidence
+- **WHEN** an earlier requirement implies the answer or a relevant cross-project preference resolves the same trade-off
+- **THEN** the reviewer omits the redundant question and identifies the applicable basis without presenting an inference as an explicit user instruction.
+
+#### Scenario: No preference found
+- **WHEN** retrieval completes without relevant evidence
+- **THEN** the reviewer stops searching for that preference, treats it as absent for this review and asks only if the decision itself warrants user input.
+
+#### Scenario: An overlooked detail has costly consequences
+- **WHEN** a detail materially affects a user goal and would be expensive to reverse
+- **THEN** the reviewer retains the decision and separately assesses whether the user understands the background and why the decision matters now; it supplies only the missing explanation before posing the question.
+
+#### Scenario: An internal choice has no material user consequence
+- **WHEN** the caller asks the user to choose between interchangeable implementation details
+- **THEN** the reviewer suppresses the question and leaves the decision to the caller.
+
+### Requirement: User-controlled policy and tools
+Users SHALL be able to replace the default audit prompt and add tool names to a denylist. During investigation the reviewer SHALL be able to call the tools that Pi makes callable to the live parent Ask invocation, except Pi's native write/edit tools and user-denied tools. Calls SHALL pass through Pi's nested dispatch and permission hooks; model-only tools SHALL NOT be copied or executed. Command execution SHALL remain available by default when the host permits it. The private result function SHALL remain available independently of the investigation tool list. A custom prompt SHALL NOT change enforced limits or bypass the publication gate.
+
+#### Scenario: Interactive tools and host authorization
+- **WHEN** the review fork is created or tries to invoke Ask or a known tool whose purpose is collecting a human response
+- **THEN** these tools are not exposed or dispatched, and no recursive audit starts. A user may deny additional tools by name.
+- **WHEN** an otherwise permitted lookup triggers a parent Pi authorization hook
+- **THEN** Pi may show its own confirmation and wait for the user; the reviewer neither answers on the user's behalf nor suppresses the hook. A denied lookup does not execute.
+
+#### Scenario: Use custom guidance with a blacklist
+- **WHEN** a user configures custom guidance and denies a particular lookup tool
+- **THEN** the reviewer receives that guidance, cannot invoke the denied tool or native `write`/`edit`, and can still use available `bash` and other non-denied tools during investigation.
+
+### Requirement: Bounded review and explicit result
+The logical audit SHALL permit up to ten investigation loops, counting model rounds rather than individual tool calls. The reviewer MAY call the private result function earlier. If a next round is needed after ten, round eleven SHALL be result-function-only. Prose, missing dispositions and malformed results SHALL NOT authorize publication.
+
+#### Scenario: Tenth loop completes without a verdict
+- **WHEN** the reviewer uses all ten investigation rounds without submitting
+- **THEN** it can only submit the structured review in round eleven; an ordinary tool call or text answer cannot continue the search or release a question.
+
+### Requirement: Retry without exposing unaudited questions
+Ask SHALL allow one initial review attempt plus at most two retries on review failure. Cancellation SHALL NOT trigger a retry. Failed attempts SHALL NOT emit prompts, reset spent investigation budget or publish late results.
+
+#### Scenario: Review service recovers
+- **WHEN** the initial request fails temporarily and a retry returns a valid verdict
+- **THEN** the plugin uses only the accepted verdict and publishes the retained questions at most once.
+
+#### Scenario: Service remains unavailable
+- **WHEN** all three attempts fail
+- **THEN** the caller receives an audit failure, no original question is displayed, and Ask does not start a fourth attempt.
