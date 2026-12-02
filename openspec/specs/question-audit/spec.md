@@ -20,6 +20,10 @@ For each valid, presentable Ask call, the plugin SHALL review the batch in a pri
 ### Requirement: Default review policy
 The default policy SHALL evaluate necessity per question using the current request, explicit or implied prior answers and applicable historical preferences, including evidence from other sessions or projects obtainable through available tools. No relevant evidence found SHALL mean no preference for this review, without exhaustive search or durable attribution. Reversible internal details that do not affect a user goal SHALL be delegated to the agent.
 
+When the existing request covers a necessary next step, deferring it would merely leave the task unfinished, and the proposed way to proceed introduces no unresolved user decision, the reviewer SHALL mark the question `resolved` rather than ask whether to continue. Its basis SHALL identify the existing request or boundary it relies on and distinguish an inference from explicit permission. Suppression SHALL NOT be represented as a new human answer or grant of permission.
+
+If proceeding would cross a user-imposed checkpoint or introduce a material consequence not covered by the existing authorization, the reviewer SHALL retain the question and identify the concrete outstanding decision in its basis. The importance of completing the task SHALL NOT by itself justify retaining a question or overriding a checkpoint.
+
 #### Scenario: Different kinds of evidence
 - **WHEN** an earlier requirement implies the answer or a relevant cross-project preference resolves the same trade-off
 - **THEN** the reviewer omits the redundant question and identifies the applicable basis without presenting an inference as an explicit user instruction.
@@ -35,6 +39,18 @@ The default policy SHALL evaluate necessity per question using the current reque
 #### Scenario: An internal choice has no material user consequence
 - **WHEN** the caller asks the user to choose between interchangeable implementation details
 - **THEN** the reviewer suppresses the question and leaves the decision to the caller.
+
+#### Scenario: Only the validation target changes
+- **WHEN** the user requested ARM64 and Intel validation, the accepted temporary-branch method and its consequences are unchanged, the agent described its first run as ARM64 only, and the only question is “Continue Intel validation now or pause?”
+- **THEN** the reviewer marks it `resolved` based on the existing task, without treating the agent's description as a user-imposed limit. No questionnaire, waiting signal, or human answer results.
+
+#### Scenario: The user reserved the Intel decision
+- **WHEN** the same question is proposed under the same plan, except the user explicitly said “Run ARM64 first and wait for my confirmation before Intel”
+- **THEN** the reviewer retains the question and cites the outstanding checkpoint, even though Intel validation is required to finish the task.
+
+#### Scenario: The required step has a new public consequence
+- **WHEN** Intel validation is required but proceeding would push previously private changes to a public branch for the first time, and the user has approved only local validation
+- **THEN** the reviewer retains the question and identifies public disclosure as the decision; it does not infer permission to publish from the goal of completing validation.
 
 ### Requirement: User-controlled policy and tools
 Users SHALL be able to replace the default audit prompt and add tool names to a denylist. During investigation the reviewer SHALL be able to call the tools that Pi makes callable to the live parent Ask invocation, except Pi's native write/edit tools and user-denied tools. Calls SHALL pass through Pi's nested dispatch and permission hooks; model-only tools SHALL NOT be copied or executed. Command execution SHALL remain available by default when the host permits it. The private result function SHALL remain available independently of the investigation tool list. A custom prompt SHALL NOT change enforced limits or bypass the publication gate.
