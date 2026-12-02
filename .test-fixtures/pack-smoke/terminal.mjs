@@ -16,6 +16,9 @@ const early = process.argv.includes("--early-answer");
 const tiny = partial || scrollback || process.argv.includes("--tiny");
 const checkStatus = process.argv.includes("--status");
 const checkPreview = process.argv.includes("--preview");
+const checkEditorFailure = process.argv.includes("--editor-failure");
+const checkHistory = process.argv.includes("--history");
+const checkReopen = process.argv.includes("--reopen");
 const notify = process.env.ASK_SMOKE_NOTIFY;
 const terminalMode = scrollback || process.argv.includes("--regular") ? "regular" : "fullscreen";
 const standalonePi = join(homedir(), ".local/share/pi-bin/pi");
@@ -38,6 +41,7 @@ if (notify) {
 	writeFileSync(join(agent, "pi-notify.json"), JSON.stringify(config));
 }
 const activeQuestion = "Choose a fixture release channel?";
+const underlayQuestion = "Choose the underlay release channel?";
 const suppressedQuestion = "Unpublished fixture candidate?";
 const contextLine = "Affects fixture release consumers.";
 const context = partial ? Array.from({ length: 10 }, (_, i) => `${contextLine} Detail ${i + 1}.`).join("\n") : contextLine;
@@ -51,8 +55,8 @@ const questions = [suppressedQuestion, activeQuestion].map((question, i) => ({
 		{ label: "Gamma", description: "Third channel" }, { label: "Delta", description: "Fourth channel" },
 	] : [])],
 }));
-const call = (name, args, id) => ({
-	chunks: [{ tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] }],
+const call = (name, args, id, index = 0) => ({
+	chunks: [{ tool_calls: [{ index, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] }],
 	finishReason: "tool_calls",
 });
 let reviewAttempts = 0;
@@ -66,7 +70,13 @@ const fixture = await startFakeProvider({
 					: { questionId: "q2", action: "keep_with_explanation", basis: "user decision", explanation: context },
 			] }, "verdict"), delay: 650 };
 		}
-		return requestIndex === 0 ? call("ask_user_question", { questions }, "ask") : { chunks: [{ content: "Fixture complete." }] };
+		if (requestIndex !== 0) return { chunks: [{ content: "Fixture complete." }] };
+		if (!checkReopen) return call("ask_user_question", { questions }, "ask");
+		const underlay = [questions[0], { ...questions[1], question: underlayQuestion, header: "Underlay" }];
+		return { chunks: [
+			...call("ask_user_question", { questions: underlay }, "underlay").chunks,
+			...call("ask_user_question", { questions }, "ask", 1).chunks,
+		], finishReason: "tool_calls" };
 	},
 });
 writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { fixture: {
@@ -74,12 +84,23 @@ writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { fixture:
 	models: [{ id: "probe", name: "probe", reasoning: false, input: ["text"], contextWindow: 65536, maxTokens: 2048 }],
 } } }));
 const observer = join(dir, "observe.ts");
-writeFileSync(observer, `export default function (pi) {
+writeFileSync(observer, `${checkReopen ? `import { registerAskUserQuestionTool } from ${JSON.stringify(resolve("ask-user-question.ts"))};` : ""}
+export default function (pi) {
+  // The parallel case isolates presentation from the private review provider.
+  if (${checkReopen}) registerAskUserQuestionTool(pi, async ({toolCallId}) => {
+    if (toolCallId === "ask") await new Promise(resolve => setTimeout(resolve, 650));
+    return { status: "reviewed", outcome: { schemaVersion: 1, dispositions: [
+      { questionId: "q1", action: "delegate", basis: "private-basis-marker" },
+      { questionId: "q2", action: "keep_with_explanation", basis: "user decision", explanation: ${JSON.stringify(context)} },
+    ] } };
+  });
   const mark = (s) => process.stdout.write("\\x1b]777;fixture;" + s + "\\x1b\\\\");
   let dismiss;
   pi.on("tool_execution_start", (event, ctx) => {
     if (event.toolName !== "ask_user_question") return;
     if (${baseline}) mark("LEGACY-START");
+    // Keep a footer row to exercise clipping after Ask stopped owning one.
+    if (${scrollback}) ctx.ui.setStatus("fixture-scrollback", "Fixture footer");
     if (${overlay}) void ctx.ui.custom((_t, _theme, _k, done) => {
       dismiss = done;
       return { render: () => ["Fixture background overlay"], invalidate() {} };
@@ -107,6 +128,17 @@ const tm = (...args) => execFileSync("tmux", ["-S", join(dir, "tmux"), "-f", "/d
 const quote = s => `'${s.replaceAll("'", "'\\''")}'`;
 const raw = () => readFileSync(capture, "utf8");
 const screen = () => tm("capture-pane", "-t", "ask", "-p");
+async function phaseSnapshot(label) {
+	await until(() => screen().includes(label), label);
+	return { label, snapshot: screen() };
+}
+function assertCardPhase({ label, snapshot }) {
+	const lines = snapshot.split("\n").map(line => line.trim());
+	assert.ok(!lines.some(line => line.includes(`Ask: ${label}`)), `Found ${label} in the shared footer:\n${snapshot}`);
+	const title = lines.indexOf("Ask");
+	assert.ok(title >= 0 && lines[title + 1]?.includes(label), `Expected ${label} below the Ask card title:\n${snapshot}`);
+	assert.equal(lines.filter(line => line.includes(label)).length, 1, `Expected one visible ${label}`);
+}
 function clickPreview(direction) {
 	const corner = direction === "▼" ? "└" : "┌";
 	const lines = screen().split("\n");
@@ -128,9 +160,12 @@ const until = async (check, label) => {
 };
 let visibleFrameStart = 0;
 try {
-	const cmd = ["env", `HOME=${dir}`, `PI_CODING_AGENT_DIR=${agent}`, pi,
-		"--no-session", "--no-extensions", "--no-skills", "--no-context-files", "--no-mcp",
-		"--tui-mode", terminalMode, "--provider", "fixture", "--model", "probe", "-e", resolve("index.ts"), "-e", observer,
+	const cmd = ["env", `HOME=${dir}`, `PI_CODING_AGENT_DIR=${agent}`,
+		...(checkEditorFailure ? [`VISUAL=${join(dir, "missing-editor")}`] : []), pi,
+		...(checkHistory ? ["--session-dir", join(dir, "sessions")] : ["--no-session"]),
+		"--no-extensions", "--no-skills", "--no-context-files", "--no-mcp",
+		"--tui-mode", terminalMode, "--provider", "fixture", "--model", "probe",
+		...(checkReopen ? [] : ["-e", resolve("index.ts")]), "-e", observer,
 		...(notify ? ["-e", resolve(notify)] : [])];
 	tm("new-session", "-d", "-s", "ask", "-x", "112", "-y", "32", "-c", dir, cmd.map(quote).join(" "));
 	tm("pipe-pane", "-O", "-t", "ask", `cat >> ${quote(capture)}`);
@@ -157,28 +192,32 @@ try {
 		tm("resize-window", "-t", "ask", "-x", "112", "-y", "32");
 	}
 	if (checkStatus) {
-		await until(() => screen().includes("Reviewing questions"), "reviewing status");
-		await until(() => screen().includes("Retrying review (2/3)"), "retrying status");
+		const reviewing = await phaseSnapshot("Reviewing questions");
+		const retrying = await phaseSnapshot("Retrying review (2/3)");
+		const footer = [reviewing, retrying].filter(({ label, snapshot }) => snapshot.includes(`Ask: ${label}`));
+		assert.equal(footer.length, 0, `Found phases in the shared footer: ${footer.map(({ label }) => label).join(", ")}`);
+		assertCardPhase(reviewing);
+		assertCardPhase(retrying);
 	}
 	if (!early) {
 		await until(() => screen().includes(activeQuestion) && /1\. Alpha/.test(screen()), "answerable questionnaire");
 		assert.ok(!screen().includes(suppressedQuestion));
 		if (!scrollback) assert.ok(screen().includes(contextLine));
+		const shown = `SHOWN:${JSON.stringify({ QUESTION_1: finalQuestion })}`;
 		if (bellOnly) await until(() => stream().includes("\x07"), "bell after display");
-		else if (!baseline) await until(() => stream().includes("SHOWN:"), "display notification");
+		else if (!baseline) await until(() => stream().includes(shown), "display notification for the primary question");
 		const output = stream();
 		const start = output.indexOf("LEGACY-START");
 		const frame = output.indexOf(activeQuestion, visibleFrameStart);
-		const bell = output.indexOf("\x07", baseline ? start : 0);
+		const bell = checkReopen ? output.lastIndexOf("\x07") : output.indexOf("\x07", baseline ? start : 0);
 		assert.ok(frame >= 0, "the question must be present in terminal output");
 		if (baseline) {
 			assert.ok(start >= 0 && start < bell && bell < frame, "legacy trigger and bell must both precede the questionnaire on baseline");
 		} else {
 			assert.ok(frame < bell, "the question frame must precede the bell");
 			if (!bellOnly) {
-				assert.ok(frame < output.indexOf("SHOWN:"), "the question frame must precede the hook");
-				assert.ok(output.includes(`SHOWN:${JSON.stringify({ QUESTION_1: finalQuestion })}`));
-				if (checkStatus) await until(() => screen().includes("Waiting for your answer"), "waiting status");
+				assert.ok(frame < output.indexOf(shown), "the question frame must precede the hook");
+				if (checkStatus) assertCardPhase(await phaseSnapshot("Waiting for your answer"));
 				if (notify) await until(() => sinks.every(sink => readFileSync(sink, "utf8").length > 0), "both migrated notification actions");
 			}
 			if (!checkPreview) {
@@ -194,18 +233,60 @@ try {
 			clickPreview("▲");
 			await until(() => screen().includes("Preview fixture line 1."), "preview scrolled back");
 		}
+		if (checkReopen) {
+			const hint = "Ctrl+] to reopen the questionnaire";
+			tm("send-keys", "-t", "ask", "-H", "1d");
+			const { snapshot } = await phaseSnapshot(hint);
+			const lines = snapshot.split("\n").map(line => line.trim());
+			const hintLine = lines.indexOf(hint);
+			assert.deepEqual(lines.slice(hintLine - 2, hintLine), ["Ask", "Waiting for your answer"]);
+			assert.ok(!snapshot.includes("Ask: Waiting for your answer"));
+			assert.equal(snapshot.split(hint).length, 2);
+			assert.ok(snapshot.includes(underlayQuestion) && !snapshot.includes(activeQuestion));
+			tm("send-keys", "-t", "ask", "-H", "1d");
+			await until(() => screen().includes(activeQuestion) && !screen().includes(hint), "reopened questionnaire without old hint");
+		}
+		if (checkEditorFailure) {
+			tm("send-keys", "-t", "ask", "Down", "Down", "Enter");
+			tm("send-keys", "-t", "ask", "-l", "Draft");
+			await until(() => screen().includes("Draft"), "inline draft");
+			tm("send-keys", "-t", "ask", "C-g");
+			const { snapshot } = await phaseSnapshot("External editor failed");
+			assertCardPhase({ snapshot, label: "Waiting for your answer" });
+			assert.match(snapshot, /^ *Waiting for your answer *\n *External editor failed *$/m);
+			assert.equal(snapshot.match(/External editor failed/g)?.length, 1);
+			assert.ok(snapshot.includes("Draft"), "external editor failure keeps the input draft");
+			tm("send-keys", "-t", "ask", "-l", " kept");
+		}
 		tm("send-keys", "-t", "ask", "Enter");
+		if (checkReopen) {
+			await until(() => stream().includes("RESULT:") && screen().includes(underlayQuestion), "underlay after answering overlay");
+			tm("send-keys", "-t", "ask", "Enter");
+		}
 	}
-	await until(() => stream().includes("RESULT:"), "Ask result");
-	assert.match(stream(), /RESULT:\[\{"questionIndex":1,"question":.*?"answer":"Alpha"/);
+	const expectedCalls = checkReopen ? 2 : 1;
+	await until(() => (stream().match(/RESULT:/g) ?? []).length === expectedCalls, "Ask result");
+	assert.match(stream(), checkEditorFailure
+		? /RESULT:\[\{"questionIndex":1,"question":.*?"answer":"Draft kept"/
+		: /RESULT:\[\{"questionIndex":1,"question":.*?"answer":"Alpha"/);
 	if (!baseline) {
-		if (!bellOnly) assert.equal((stream().match(/SHOWN:/g) ?? []).length, early ? 0 : 1);
-		assert.equal((stream().match(/\x07/g) ?? []).length, early ? 0 : 1);
+		if (!bellOnly) assert.equal((stream().match(/SHOWN:/g) ?? []).length, early ? 0 : expectedCalls);
+		assert.equal((stream().match(/\x07/g) ?? []).length, early ? 0 : expectedCalls);
 	}
 	if (notify) for (const sink of sinks) {
 		assert.equal(readFileSync(sink, "utf8"), early ? "" : `${JSON.stringify(finalQuestion)}\n`);
 	}
-	console.log(`Ask PTY ${baseline ? "baseline: early trigger and bell reproduced" : `${terminalMode}/${overlay ? "overlay" : "inline"}${early ? "/early-answer" : ""}${scrollback ? "/scrollback" : partial ? "/partial" : tiny ? "/tiny" : ""} passed`}`);
+	if (checkHistory) {
+		const answer = checkEditorFailure ? '"Draft kept"' : "Alpha";
+		const verifyReceipt = async () => {
+			await until(() => screen().includes(`✓ ${answer}`), "final Ask receipt");
+			assert.doesNotMatch(screen(), /Reviewing questions|Retrying review|Preparing questionnaire|Waiting for your answer|to reopen the questionnaire|External editor failed/);
+		};
+		await verifyReceipt();
+		tm("new-window", "-t", "ask", "-n", "reopened", "-c", dir, [...cmd, "--continue"].map(quote).join(" "));
+		await verifyReceipt();
+	}
+	console.log(`Ask PTY ${baseline ? "baseline: early trigger and bell reproduced" : `${terminalMode}/${overlay || checkReopen ? "overlay" : "inline"}${early ? "/early-answer" : ""}${scrollback ? "/scrollback" : partial ? "/partial" : tiny ? "/tiny" : ""} passed`}`);
 } finally {
 	try { tm("kill-server"); } catch { /* no server remains */ }
 	await fixture.close();

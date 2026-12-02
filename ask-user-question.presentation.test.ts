@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings } from "@earendil-works/pi-tui";
+import { getKeybindings, type OverlayHandle } from "@earendil-works/pi-tui";
 import { applyLocale, registerStrings } from "@juicesharp/rpiv-i18n";
 import { createMockCtx, createMockPi } from "@juicesharp/rpiv-test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,7 @@ type Factory = (
 type CustomOptions = {
 	overlay?: boolean;
 	overlayOptions?: unknown;
+	onHandle?: (handle: OverlayHandle) => void;
 	blocked?: { kind: string; message: string };
 };
 
@@ -86,11 +87,13 @@ function setup(custom: (factory: Factory, options?: CustomOptions) => Promise<un
 	const { pi, captured } = createMockPi();
 	registerAskUserQuestionTool(pi);
 	const removeListener = vi.fn();
-	const onTerminalInput = vi.fn(() => removeListener);
-	const ctx = createMockCtx({ hasUI: true, ui: { custom: vi.fn(custom), onTerminalInput } as never });
+	const onTerminalInput = vi.fn((_listener: (data: string) => unknown) => removeListener);
+	const notify = vi.fn();
+	const update = vi.fn();
+	const ctx = createMockCtx({ hasUI: true, ui: { custom: vi.fn(custom), onTerminalInput, notify } as never });
 	const run = (params: object) =>
-		captured.tools.get("ask_user_question")!.execute!("tc", params as never, undefined, undefined, ctx as never);
-	return { run, ctx, captured, onTerminalInput, removeListener };
+		captured.tools.get("ask_user_question")!.execute!("tc", params as never, undefined, update, ctx as never);
+	return { run, ctx, captured, onTerminalInput, removeListener, notify, update };
 }
 
 beforeEach(() => {
@@ -366,6 +369,35 @@ describe("terminal status message", () => {
 });
 
 describe("overlay fallback", () => {
+	it("keeps the configured reopen shortcut on the Ask card only while the overlay is hidden", async () => {
+		writeConfig({ collapseKey: "ctrl+g" });
+		let hidden = false;
+		const handle = {
+			isFocused: () => !hidden,
+			isHidden: () => hidden,
+			setHidden: (value: boolean) => { hidden = value; },
+		};
+		const h = setup(async (factory, options) => {
+			const terminal = { columns: 100, rows: 30, write: vi.fn() };
+			const component = factory({ terminal, requestRender() {}, getFocusedComponent: () => component }, theme, getKeybindings(), () => {});
+			options?.onHandle?.(handle as never);
+			terminal.write(`\x1b[?2026h${component.render(100).join("\r\n")}\x1b[?2026l`);
+			await Promise.resolve();
+			const lines = () => h.update.mock.lastCall?.[0].content.map(({ text }: { text: string }) => text);
+			expect(lines()).toEqual([BLOCKED.message]);
+			const route = h.onTerminalInput.mock.lastCall?.[0];
+			expect(route?.("\x07")).toEqual({ consume: true });
+			expect(hidden).toBe(true);
+			expect(lines()).toEqual([BLOCKED.message, "Ctrl+G to reopen the questionnaire"]);
+			expect(route?.("\x07")).toEqual({ consume: true });
+			expect(hidden).toBe(false);
+			expect(lines()).toEqual([BLOCKED.message]);
+			return { answers: [], cancelled: true };
+		});
+		await withInlineSlotHeld(() => h.run(twoOptions).then(() => {}));
+		expect(h.notify).not.toHaveBeenCalled();
+	});
+
 	it("opens a focused overlay with the raw collapse listener while another questionnaire holds the slot", async () => {
 		const { run, ctx, onTerminalInput, removeListener } = setup(async () => ({ answers: [], cancelled: true }));
 		await withInlineSlotHeld(() => run(twoOptions).then(() => {}));

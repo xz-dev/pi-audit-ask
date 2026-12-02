@@ -44,5 +44,6 @@
   "status.blocked": "等待你的回答",
   "status.reviewing": "正在审核问题",
   "status.retrying": "正在重试审核（第 {attempt}/3 次）",
-  "status.preparing": "正在准备问卷"
+  "status.preparing": "正在准备问卷",
+  "status.reopen": "按 {key} 重新打开问卷"
 }

@@ -39,13 +39,13 @@ function fixture(review: ReviewAsk, mode: "rpc" | "tui" = "rpc") {
 		blocked = vi.fn(),
 		select = vi.fn(async () => "B"),
 		custom = vi.fn(),
-		setStatus = vi.fn();
+		update = vi.fn();
 	bus.on(ASK_USER_PROMPT_EVENT, prompt);
 	bus.on(ASK_USER_BLOCKED_EVENT, blocked);
 	const ctx = createMockCtx({
 		hasUI: true,
 		mode,
-		ui: { select, input: vi.fn(), custom, setStatus } as never,
+		ui: { select, input: vi.fn(), custom } as never,
 	});
 	const abort = new AbortController();
 	const run = (qs = questions, id = "tc") =>
@@ -53,16 +53,17 @@ function fixture(review: ReviewAsk, mode: "rpc" | "tui" = "rpc") {
 			id,
 			{ questions: qs } as never,
 			abort.signal,
-			undefined,
+			partial => update(id, partial),
 			ctx as never,
 		);
-	return { bus, prompt, blocked, select, custom, setStatus, run, abort };
+	return { bus, prompt, blocked, select, custom, update, run, abort };
 }
 
 it("does not open an external answer channel before review; publishes only the retained question to RPC", async () => {
 	const gate = Promise.withResolvers<Awaited<ReturnType<ReviewAsk>>>();
 	const h = fixture(() => gate.promise);
 	const done = h.run();
+	expect(h.update).not.toHaveBeenCalled(); // Explicit RPC has no terminal card.
 	expect(h.prompt).not.toHaveBeenCalled();
 	expect(h.blocked).not.toHaveBeenCalled();
 	const verdict = vi.fn();
@@ -140,8 +141,15 @@ it("does not publish on failure, cancellation, or when the batch is entirely res
 			}),
 		],
 	] as const) {
-		const h = fixture(review as ReviewAsk);
+		let retryLater: Parameters<ReviewAsk>[0]["onAttempt"];
+		const h = fixture((input) => {
+			retryLater = input.onAttempt;
+			return (review as ReviewAsk)(input);
+		}, "tui");
 		const res = await h.run();
+		retryLater?.(3);
+		expect(h.update).toHaveBeenCalledOnce();
+		expect(h.update.mock.lastCall?.[1].content[0].text).toBe("Reviewing questions");
 		expect(h.prompt).not.toHaveBeenCalled();
 		expect(h.blocked).not.toHaveBeenCalled();
 		expect(h.custom).not.toHaveBeenCalled();
@@ -167,14 +175,17 @@ it("a failed audit clears only its own review status while another call is still
 	}, "tui");
 	const failed = h.run(questions, "first");
 	const stillReviewing = h.run(questions, "second");
-	expect(h.setStatus.mock.lastCall?.[1]).toMatch(/Reviewing questions.*Retrying review \(2\/3\)/);
+	const phases = () => h.update.mock.calls.map(([id, partial]) => [id, partial.content[0].text]);
+	expect(phases()).toEqual([
+		["first", "Reviewing questions"], ["second", "Reviewing questions"], ["second", "Retrying review (2/3)"],
+	]);
 	first.resolve({ status: "failed", message: "Private review failed" });
 	expect((await failed).details).toMatchObject({ error: "audit_failed" });
-	expect(h.setStatus.mock.lastCall).toEqual(["ask-user-question", "Ask: Retrying review (2/3)"]);
+	expect(h.update).toHaveBeenCalledTimes(3);
 	expect(h.prompt).not.toHaveBeenCalled();
 	second.resolve({ status: "cancelled" });
 	await stillReviewing;
-	expect(h.setStatus.mock.lastCall).toEqual(["ask-user-question", undefined]);
+	expect(h.update).toHaveBeenCalledTimes(3);
 	expect(h.prompt).not.toHaveBeenCalled();
 });
 

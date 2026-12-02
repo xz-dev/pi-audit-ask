@@ -51,6 +51,8 @@ const BASE_PARAMS = {
 it("shows real phases and clears only the finished call's status", async () => {
 	const { pi, captured } = createMockPi();
 	const slow = Promise.withResolvers<void>();
+	const slowUpdate = vi.fn();
+	const fastUpdate = vi.fn();
 	const setStatus = vi.fn();
 	registerWithReview(pi, async ({ toolCallId, onAttempt }) => {
 		if (toolCallId === "slow") {
@@ -62,25 +64,27 @@ it("shows real phases and clears only the finished call's status", async () => {
 			{ questionId: "q1", action: "keep", basis: "private-reason" },
 		] } };
 	});
-	const last = () => setStatus.mock.lastCall?.[1];
+	const last = (update: ReturnType<typeof vi.fn>) => update.mock.lastCall?.[0].content[0].text;
 	const { ctx } = ctxWithFrame(async (draw, done) => {
-		expect(last()).toContain("Preparing questionnaire");
-		expect(last()).not.toContain("Waiting for your answer");
+		expect(last(fastUpdate)).toBe("Preparing questionnaire");
+		expect(last(slowUpdate)).toBe("Reviewing questions");
 		draw();
 		await Promise.resolve();
-		expect(last()).toContain("Waiting for your answer");
-		expect(last()).toContain("Reviewing questions");
+		expect(last(fastUpdate)).toBe("Waiting for your answer");
 		done({ answers: [], cancelled: true });
 	}, setStatus);
 	const ask = captured.tools.get("ask_user_question")!;
-	const one = ask.execute?.("slow", BASE_PARAMS as never, undefined, undefined, ctx as never);
-	await ask.execute?.("fast", BASE_PARAMS as never, undefined, undefined, ctx as never);
-	expect(last()).toBe("Ask: Reviewing questions");
+	const one = ask.execute?.("slow", BASE_PARAMS as never, undefined, slowUpdate, ctx as never);
+	await ask.execute?.("fast", BASE_PARAMS as never, undefined, fastUpdate, ctx as never);
+	expect(slowUpdate).toHaveBeenCalledOnce();
+	expect(last(slowUpdate)).toBe("Reviewing questions");
 	slow.resolve();
 	await one;
-	expect(last()).toBeUndefined();
-	expect(setStatus.mock.calls.some(([, value]) => value?.includes("Retrying review (2/3)"))).toBe(true);
-	expect(JSON.stringify(setStatus.mock.calls)).not.toMatch(/Which\?|private-reason/);
+	expect(setStatus).not.toHaveBeenCalled();
+	expect(fastUpdate.mock.calls.map(([partial]) => partial.content[0].text)).toEqual([
+		"Reviewing questions", "Retrying review (2/3)", "Preparing questionnaire", "Waiting for your answer",
+	]);
+	expect(JSON.stringify(fastUpdate.mock.calls)).not.toMatch(/Which\?|private-reason/);
 });
 
 describe("ask_user_question.execute — early returns", () => {

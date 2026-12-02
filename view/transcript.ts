@@ -86,6 +86,11 @@ export function renderAskCall(args: QuestionParams | undefined, theme: Theme, st
 	});
 }
 
+export function renderAskProgress(result: ToolResultView, theme: Theme): Component {
+	return new WidthLines(() => result.content.flatMap((item) =>
+		item.type === "text" && item.text ? [theme.fg("dim", item.text)] : []));
+}
+
 /**
  * The transcript receipt: one `✓ answer` line for a single question, an aligned
  * header/answer table for several. A failure shows `✗` with the first line of the

@@ -45,7 +45,7 @@ import {
 import { validateQuestionnaire } from "./tool/validate-questionnaire.ts";
 import type { WrappingSelectItem } from "./view/components/wrapping-select.ts";
 import { watchQuestionFrame, type MarkAskFrameRow } from "./view/question-frame.ts";
-import { renderAskCall, renderAskResult } from "./view/transcript.ts";
+import { renderAskCall, renderAskProgress, renderAskResult } from "./view/transcript.ts";
 
 function emitAskUserPromptEvent(pi: ExtensionAPI, params: QuestionParams, toolCallId: string): void {
 	const payload: AskUserPromptEventPayload = {
@@ -192,6 +192,8 @@ export async function loadQuestionnaireSession(): Promise<SessionLoad> {
 	return { ok: true, module: mod };
 }
 
+type AskNotice = (kind: "reopen" | "editor", text?: string) => void;
+
 /**
  * Register the raw terminal listener that toggles collapse while the overlay is hidden.
  * Returns the remover, or undefined when the key is off / the host has no raw input hook —
@@ -202,9 +204,9 @@ function registerCollapseKeyListener(
 	collapseKey: string,
 	sessionRef: SessionRef,
 	overlayHandleRef: OverlayHandleRef,
+	notice: AskNotice,
 ): (() => void) | undefined {
 	if (collapseKey === COLLAPSE_KEY_OFF || typeof ctx.ui.onTerminalInput !== "function") return undefined;
-	let hasAnnouncedHide = false;
 	return ctx.ui.onTerminalInput((data) => {
 		const handle = overlayHandleRef.current;
 		if (!handle) return undefined;
@@ -219,10 +221,9 @@ function registerCollapseKeyListener(
 		// the overlay and a held key does not toggle it repeatedly.
 		if (isKeyRelease(data) || isKeyRepeat(data)) return { consume: true };
 		sessionRef.current?.toggleCollapsedExternal();
-		if (handle.isHidden() && !hasAnnouncedHide) {
-			hasAnnouncedHide = true;
-			ctx.ui.notify?.(`ask_user_question hidden — press ${formatKeySpecForDisplay(collapseKey)} to reopen`, "info");
-		}
+		notice("reopen", handle.isHidden()
+			? t("status.reopen", "{key} to reopen the questionnaire").replace("{key}", formatKeySpecForDisplay(collapseKey))
+			: undefined);
 		return { consume: true };
 	});
 }
@@ -247,6 +248,7 @@ function makeSessionFactory(config: {
 	Session: SessionModule["QuestionnaireSession"];
 	onMount: (tui: TUI, component: import("./state/questionnaire-session.ts").QuestionnaireSessionComponent) => void;
 	markFrameRow: MarkAskFrameRow;
+	notice: AskNotice;
 	explanations: readonly (string | undefined)[];
 }) {
 	const {
@@ -300,10 +302,11 @@ function makeSessionFactory(config: {
 						projectTrusted: ctx.isProjectTrusted(),
 					}).getExternalEditorCommand();
 					if (!editorCommand) throw new Error("No external editor command is configured");
-					return await editWithExternalEditor(tui, editorCommand, value);
-				} catch (error) {
-					const message = error instanceof Error ? error.message : String(error);
-					ctx.ui.notify(`${t("editor.failed", "External editor failed")}: ${message}`, "error");
+					const edited = await editWithExternalEditor(tui, editorCommand, value);
+					config.notice("editor");
+					return edited;
+				} catch {
+					config.notice("editor", t("editor.failed", "External editor failed"));
 					return undefined;
 				}
 			},
@@ -348,13 +351,14 @@ async function mountQuestionnaire(config: {
 	open: OpenQuestionnaire;
 	Session: SessionModule["QuestionnaireSession"];
 	onShown: () => void;
+	notice: AskNotice;
 	explanations: readonly (string | undefined)[];
 }): Promise<QuestionnaireResult | undefined> {
 	const { ctx, collapseKey, presentation } = config;
 	const sessionRef: SessionRef = { current: null };
 	const overlayHandleRef: OverlayHandleRef = { current: undefined };
 	const removeOverlayInputListener = presentation.hideOnCollapse
-		? registerCollapseKeyListener(ctx, collapseKey, sessionRef, overlayHandleRef)
+		? registerCollapseKeyListener(ctx, collapseKey, sessionRef, overlayHandleRef, config.notice)
 		: undefined;
 	// Hiding the overlay is only reversible through the raw listener above, so the session
 	// may emit `setHidden` only when it was actually registered; otherwise collapse falls
@@ -425,7 +429,7 @@ async function resolveUndefinedResult(ctx: ExtensionContext, typed: QuestionPara
  */
 async function runTuiPath(
 	pi: ExtensionAPI, ctx: ExtensionContext, typed: QuestionParams, open: OpenQuestionnaire,
-	signal: AbortSignal | undefined, explanations: readonly (string | undefined)[], onShown: () => void,
+	signal: AbortSignal | undefined, explanations: readonly (string | undefined)[], onShown: () => void, notice: AskNotice,
 ) {
 	const itemsByTab: WrappingSelectItem[][] = typed.questions.map((q) => buildItemsForQuestion(q));
 	let presentation: Presentation | undefined;
@@ -470,6 +474,7 @@ async function runTuiPath(
 					open,
 					Session: QuestionnaireSession,
 					explanations,
+					notice: (kind, text) => { if (!open.settled) notice(kind, text); },
 					onShown: () => {
 						if (shown || signal?.aborted || open.settled) return;
 						shown = true;
@@ -578,18 +583,7 @@ async function reviewAsk(input: Parameters<ReviewAsk>[0]): ReturnType<ReviewAsk>
 export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk = reviewAsk): void {
 	const guidance = validateGuidanceFields(loadConfig().guidance);
 	const answers = registerAnswerChannel(pi);
-	const statuses = new Map<string, string>();
-	function setPhase(ctx: ExtensionToolContext, toolCallId: string, label?: string) {
-		if ((ctx as { mode?: string }).mode === "rpc" || typeof ctx.ui.setStatus !== "function") return;
-		if (label) statuses.set(toolCallId, label);
-		else statuses.delete(toolCallId);
-		const counts = new Map<string, number>();
-		for (const status of statuses.values()) counts.set(status, (counts.get(status) ?? 0) + 1);
-		const summary = [...counts].map(([status, count]) => count === 1 ? status : `${count}× ${status}`).join(" · ");
-		try { ctx.ui.setStatus("ask-user-question", summary ? `Ask: ${summary}` : undefined); }
-		catch { /* A status update must not interrupt Ask. */ }
-	}
-	pi.registerTool({
+	pi.registerTool<typeof QuestionParamsSchema, QuestionnaireResult | undefined>({
 		name: ASK_USER_QUESTION_TOOL_NAME,
 		label: "Ask User Question",
 		// Interactive: always a top-level call, never from a codemode script, so
@@ -602,10 +596,11 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 		// Undo double-encoded nested arguments before Pi validates them (#244).
 		prepareArguments: prepareQuestionArguments,
 		renderCall: (args, theme, context) => renderAskCall(args, theme, context?.state ?? {}),
-		renderResult: (result, { expanded }, theme, context) =>
-			renderAskResult(result, context?.args, theme, { expanded, isError: context?.isError ?? false }, context?.state),
+		renderResult: (result, { expanded, isPartial }, theme, context) =>
+			isPartial ? renderAskProgress(result, theme)
+				: renderAskResult(result, context?.args, theme, { expanded, isError: context?.isError ?? false }, context?.state),
 
-		async execute(toolCallId, params, signal, _onUpdate, ctx) {
+		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			// Line-terminator normalization runs once here, ahead of validation, so
 			// every downstream consumer — validator, TUI, RPC walker, envelope, prompt
 			// event — sees the same clean text (#192).
@@ -622,8 +617,24 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 				});
 			}
 
-			const phase = (label?: string) => setPhase(ctx, toolCallId, label);
-			phase(t("status.reviewing", "Reviewing questions"));
+			const isRpc = (ctx as { mode?: string }).mode === "rpc";
+			let finished = false;
+			let currentPhase = t("status.reviewing", "Reviewing questions");
+			const notices = new Map<string, string>();
+			const publish = () => {
+				if (finished || signal?.aborted || isRpc) return;
+				const content = [currentPhase, ...notices.values()].map(text => ({ type: "text" as const, text }));
+				try { onUpdate?.({ content, details: undefined }); }
+				catch { /* A status update must not interrupt Ask. */ }
+			};
+			const phase = (label: string) => { currentPhase = label; publish(); };
+			const notice: AskNotice = (kind, text) => {
+				if (notices.get(kind) === text) return;
+				if (text === undefined) notices.delete(kind);
+				else notices.set(kind, text);
+				publish();
+			};
+			publish();
 			try {
 				const noPresentation = { answers: [], cancelled: true, presentedQuestions: [] };
 				let decision: Awaited<ReturnType<ReviewAsk>>;
@@ -657,7 +668,7 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 				});
 
 				// Explicit RPC hosts skip the lazy TUI import; older hosts can fall back after custom().
-				const viaRpc = (ctx as { mode?: string }).mode === "rpc" && hasDialogUI(ctx.ui);
+				const viaRpc = isRpc && hasDialogUI(ctx.ui);
 				phase(t("status.preparing", "Preparing questionnaire"));
 				// A listener can answer immediately after receiving the audited prompt.
 				const open = answers.open(toolCallId, displayed.questions, viaRpc ? "rpc" : "tui");
@@ -669,7 +680,7 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 						: await runTuiPath(pi, ctx, displayed, open, signal, questionMap.map(q => q.explanation), () => {
 							shown = true;
 							phase(blockedMessage());
-						});
+						}, notice);
 					let presentationOutcome: QuestionnaireResult["presentationOutcome"];
 					if (response.details.error) presentationOutcome = "display_failed";
 					else if (open.host === "tui" && response.details.cancelled && response.details.answers.length === 0) {
@@ -685,7 +696,7 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 					answers.close(open);
 				}
 			} finally {
-				phase();
+				finished = true;
 			}
 		},
 	});
