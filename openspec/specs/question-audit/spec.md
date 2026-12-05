@@ -66,11 +66,16 @@ Users SHALL be able to replace the default audit prompt and add tool names to a 
 - **THEN** the reviewer receives that guidance, cannot invoke the denied tool or native `write`/`edit`, and can still use available `bash` and other non-denied tools during investigation.
 
 ### Requirement: Bounded review and explicit result
-The logical audit SHALL permit up to ten investigation loops, counting model rounds rather than individual tool calls. The reviewer MAY call the private result function earlier. If a next round is needed after ten, round eleven SHALL be result-function-only. Prose, missing dispositions and malformed results SHALL NOT authorize publication.
+The logical audit SHALL permit up to ten investigation loops, counting model rounds rather than individual tool calls. The reviewer MAY call the private result function earlier. After round ten, Ask SHALL explicitly request submission in the same child and expose only the private result function for up to five model rounds. A valid submission SHALL finish immediately. Invalid window rounds SHALL NOT start another child or consume a whole retry. Prose, missing dispositions and malformed results SHALL NOT authorize publication. Exhaustion SHALL use the existing retry policy without opening another window.
 
 #### Scenario: Tenth loop completes without a verdict
 - **WHEN** the reviewer uses all ten investigation rounds without submitting
-- **THEN** it can only submit the structured review in round eleven; an ordinary tool call or text answer cannot continue the search or release a question.
+- **THEN** round eleven instructs the same child to submit the structured review through the private result function alone
+- **AND** a valid result in that round ends the audit; an ordinary tool call or text answer cannot continue the search or release a question.
+
+#### Scenario: Fifth submission round ends without a verdict
+- **WHEN** none of rounds eleven through fifteen contain a valid verdict
+- **THEN** existing retry policy receives one failed attempt without restoring any investigation or window allowance.
 
 ### Requirement: Retry without exposing unaudited questions
 Ask SHALL allow one initial review attempt plus at most two retries on review failure. Cancellation SHALL NOT trigger a retry. Failed attempts SHALL NOT emit prompts, reset spent investigation budget or publish late results.
