@@ -154,6 +154,8 @@ it("counts rounds across attempts, not helper calls, then exposes only the priva
 	expect(h.requests[10].context.tools.map((t) => t.name)).toEqual([
 		"submit_question_audit",
 	]);
+	expect(h.requests[10].options.sessionId).toBe(h.requests[9].options.sessionId);
+	expect(JSON.stringify(h.requests[10].context.messages)).toMatch(/call submit_question_audit alone now/);
 	expect(h.off).toHaveBeenCalledOnce();
 });
 
@@ -248,13 +250,33 @@ it("discards a valid-looking result after cancellation without retrying", async 
 	expect(h.off).toHaveBeenCalledOnce();
 });
 
-it("does not execute an eleventh investigative round, even after re-forking", async () => {
+it("can submit on the fifth window round without retrying or replaying rejected tool calls", async () => {
+	const h = fixture((round) => {
+		if (round <= 10) return [call("lookup", {}, `read-${round}`)];
+		if (round === 15) return submit();
+		return [call("lookup", {}, "never-dispatched"), ...submit()];
+	});
+	expect(await h.run()).toMatchObject({ status: "reviewed", outcome: verdict });
+	expect(h.requests).toHaveLength(15);
+	expect(h.onAttempt.mock.calls).toEqual([[1]]);
+	expect(new Set(h.requests.map((r) => r.options.sessionId)).size).toBe(1);
+	expect(h.nested).toHaveBeenCalledTimes(10);
+	for (const entry of h.requests.slice(10)) {
+		expect(entry.context.tools.map(({ name }) => name)).toEqual(["submit_question_audit"]);
+		expect(JSON.stringify(entry.context.messages)).not.toContain("never-dispatched");
+	}
+	expect(JSON.stringify(h.requests[14].context.messages)).toContain("Call submit_question_audit alone");
+});
+
+it("uses the existing retry only after the five window rounds and never reopens it", async () => {
 	const h = fixture(() => [call("lookup")]);
 	expect((await h.run()).status).toBe("failed");
 	expect(h.nested).toHaveBeenCalledTimes(10);
-	expect(h.requests.slice(10).every((r) => r.context.tools.length === 1)).toBe(
-		true,
-	);
+	expect(h.requests.slice(10).every((r) => r.context.tools.length === 1)).toBe(true);
+	expect(h.requests).toHaveLength(17);
+	const original = h.requests[0].options.sessionId;
+	expect(h.requests.slice(0, 15).every((r) => r.options.sessionId === original)).toBe(true);
+	expect(h.requests.slice(15).every((r) => r.options.sessionId !== original)).toBe(true);
 });
 
 it("accepts only a complete mapping with unique original ids and conditional explanations", () => {

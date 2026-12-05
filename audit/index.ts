@@ -114,7 +114,7 @@ export async function auditQuestionnaire({
 			wholeAttemptLimit: REVIEW_ATTEMPTS,
 			...(signal ? { signal } : {}),
 			onProgress: ({ wholeAttempt }) => onAttempt?.(wholeAttempt),
-			async runAttempt(_attempt, rejection) {
+			async runAttempt(_attempt, rejection, finalization) {
 				let child: ReturnType<typeof createPrivateFork>;
 				try {
 					anchor ??= captureAuditAnchor(ctx.sessionManager);
@@ -131,10 +131,26 @@ export async function auditQuestionnaire({
 					content: correction ? `${prompt}\n\n${correction}` : prompt,
 					timestamp: Date.now(),
 				});
+				let window: ReturnType<typeof finalization.open>;
+				let lastInvalid: ReturnType<typeof invalid> | undefined;
+				let didInvestigate = false;
 				for (;;) {
 					signal?.throwIfAborted();
 					const terminal = remaining === 0;
-					if (!terminal) remaining--;
+					if (!terminal) {
+						remaining--;
+						didInvestigate = true;
+					} else if (didInvestigate) {
+						window ??= finalization.open();
+						const round = window?.next();
+						if (round === undefined) return lastInvalid ?? invalid({ kind: "missing-submission" });
+						const instruction = "The investigation allowance is exhausted. Use the evidence already collected and call submit_question_audit alone now.";
+						const feedback = lastInvalid && buildInquiryCorrection(lastInvalid.rejection, {
+							kind: "tool", tool: SUBMIT,
+							schemaReminder: "Submit schemaVersion 1 and exactly one complete disposition per original question.",
+						});
+						child.appendMessage({ role: "user", content: feedback ? `${instruction}\n\n${feedback}` : instruction, timestamp: Date.now() });
+					}
 					const reply = await ctx.modelRegistry
 						.streamSimple(
 							model,
@@ -158,19 +174,30 @@ export async function auditQuestionnaire({
 					if (reply.stopReason === "error" || reply.stopReason === "aborted") {
 						return { kind: "execution-error", error: "Ask review model request failed" };
 					}
-					child.appendMessage(reply);
 					const calls = reply.content.filter((c) => c.type === "toolCall");
+					let rejected: InquiryRejection | undefined;
 					if (calls.length === 1 && calls[0].name === SUBMIT) {
 						const verdict = validateAuditOutcome(calls[0].arguments, questions);
-						return verdict.ok
-							? { kind: "decision", decision: verdict.outcome }
-							: invalid(verdict.rejection ?? { kind: "schema" });
+						if (verdict.ok) return { kind: "decision", decision: verdict.outcome };
+						rejected = verdict.rejection ?? { kind: "schema" };
+					} else {
+						const submissions = calls.filter((call) => call.name === SUBMIT).length;
+						if (submissions) rejected = { kind: submissions > 1 ? "multiple-submissions" : "mixed-submission" };
+						else if (!calls.length) rejected = { kind: "missing-submission" };
+						else if (calls.some((c) => !allowed.has(c.name))) rejected = { kind: "forbidden-tool" };
+						else if (terminal) rejected = { kind: "evidence-budget" };
 					}
-					const submissions = calls.filter((call) => call.name === SUBMIT).length;
-					if (submissions) return invalid({ kind: submissions > 1 ? "multiple-submissions" : "mixed-submission" });
-					if (!calls.length) return invalid({ kind: "missing-submission" });
-					if (calls.some((c) => !allowed.has(c.name))) return invalid({ kind: "forbidden-tool" });
-					if (terminal) return invalid({ kind: "evidence-budget" });
+					if (rejected !== undefined) {
+						lastInvalid = invalid(rejected);
+						if (remaining === 0 && didInvestigate) {
+							// A rejected batch had no tool effects; do not replay orphan tool calls.
+							const content = reply.content.filter((part) => part.type === "text");
+							if (content.length) child.appendMessage({ ...reply, stopReason: "stop", content });
+							continue;
+						}
+						return lastInvalid;
+					}
+					child.appendMessage(reply);
 					for (const call of calls) {
 						signal?.throwIfAborted();
 						const response = await dispatch.run(true, () =>

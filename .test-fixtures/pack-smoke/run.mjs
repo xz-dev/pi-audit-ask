@@ -21,6 +21,7 @@ const D = mkdtempSync(join(tmpdir(), "ask-publication-smoke-")),
 	agent = join(D, "agent");
 mkdirSync(agent);
 const ephemeral = mode === "ephemeral";
+const investigationRounds = mode === "finalize" ? 10 : 1;
 const pixel =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+kAAAAAASUVORK5CYII=";
 const image = { type: "image", data: pixel, mimeType: "image/png" };
@@ -94,8 +95,12 @@ const mock = await startFakeProvider({
 				(m) =>
 					m.role === "user" && JSON.stringify(m.content).includes(inherited),
 			);
-			if (reviewRequests === 1)
-				return call("fixture_scope_preference", {}, "pref1");
+			if (reviewRequests <= investigationRounds)
+				return call("fixture_scope_preference", {}, "pref" + reviewRequests);
+			if (mode === "finalize") {
+				assert.deepEqual(names, ["submit_question_audit"]);
+				assert.match(payload, /call submit_question_audit alone now/);
+			}
 			evidenceSeen ||= request.body.messages?.some(
 				(m) =>
 					m.role === "tool" &&
@@ -241,12 +246,12 @@ if (mode === "gate-failure") {
 	assert.equal(titles.length, 0);
 	assert.equal(res?.details?.error, "audit_failed");
 } else {
-	assert.equal(reviewRequests, 2);
+	assert.equal(reviewRequests, investigationRounds + 1);
 	assert.equal(submissions, 1);
 	assert.ok(inheritedSeen);
 	assert.equal(evidenceSeen, mode !== "denied");
 	assert.deepEqual(approval, mode === "denied" ? ["Fixture approval"] : []);
-	assert.equal(evidenceCalls.length, 1);
+	assert.equal(evidenceCalls.length, investigationRounds);
 	assert.equal(evidenceCalls[0].err, mode === "denied");
 	assert.equal(evidenceCalls[0].parent, "ask1");
 	assert.equal(
