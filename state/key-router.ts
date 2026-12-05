@@ -42,7 +42,7 @@ export type QuestionnaireAction =
 	| { kind: "input_clear" }
 	| { kind: "input_edit"; value: string }
 	| { kind: "input_replace"; value: string }
-	| { kind: "tab_switch"; nextTab: number }
+	| { kind: "tab_switch"; nextTab: number; inputValue?: string }
 	| { kind: "confirm"; answer: QuestionAnswer; autoAdvanceTab?: number }
 	| { kind: "toggle"; index: number }
 	| { kind: "multi_confirm"; selected: string[]; answer: string | null; autoAdvanceTab?: number }
@@ -160,14 +160,17 @@ function tabSwitchAction(
 	runtime: QuestionnaireRuntime,
 ): QuestionnaireAction | null {
 	if (!runtime.isMulti) return null;
-	const total = totalTabs(runtime);
-	if (matchesKey(data, Key.tab) || matchesKey(data, Key.right)) {
-		return { kind: "tab_switch", nextTab: wrapTab(state.currentTab + 1, total) };
-	}
-	if (matchesKey(data, Key.shift("tab")) || matchesKey(data, Key.left)) {
-		return { kind: "tab_switch", nextTab: wrapTab(state.currentTab - 1, total) };
-	}
-	return null;
+	const editing = state.inputMode;
+	// Preserve direct tab navigation after restoring focus to a confirmed custom answer.
+	if (editing && state.answers.get(state.currentTab)?.kind !== "custom") return null;
+	let delta: number;
+	if (matchesKey(data, Key.tab) || (!editing && matchesKey(data, Key.right))) delta = 1;
+	else if (matchesKey(data, Key.shift("tab")) || (!editing && matchesKey(data, Key.left))) delta = -1;
+	else return null;
+	const nextTab = wrapTab(state.currentTab + delta, totalTabs(runtime));
+	return editing
+		? { kind: "tab_switch", nextTab, inputValue: runtime.inputBuffer }
+		: { kind: "tab_switch", nextTab };
 }
 
 // DOWN at the last item wraps to the first (cycle through [option0, …, optionLast]).
@@ -233,6 +236,8 @@ function routeInputMode(
 	if (kb.matches(data, KEYBIND_APP_CLEAR)) return { kind: "input_clear" };
 	if (kb.matches(data, KEYBIND_EXTERNAL_EDITOR)) return { kind: "input_edit", value: runtime.inputBuffer };
 	if (kb.matches(data, KEYBIND_CANCEL)) return { kind: "cancel" };
+	const tab = tabSwitchAction(data, state, runtime);
+	if (tab) return tab;
 	if (kb.matches(data, KEYBIND_EDITOR_UP) && runtime.canMoveInputUp) return { kind: "ignore" };
 	if (kb.matches(data, KEYBIND_EDITOR_DOWN) && runtime.canMoveInputDown) return { kind: "ignore" };
 	if (kb.matches(data, KEYBIND_UP)) return prevNavOnUp(state, runtime);

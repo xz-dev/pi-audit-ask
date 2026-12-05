@@ -632,12 +632,10 @@ describe("ask_user_question — multi-question tab cycling flow", () => {
 		expect(lines.some((l) => l.includes("❯ 2. B"))).toBe(true);
 	});
 
-	// Confirmed-row + custom text: prior typed text replaces "Type something." and gets ` ✔`.
-	// Re-entering the kind:'other' row pre-fills the input buffer so the typed text is preserved.
-	it("Tab back after `Type something.` → row reads `<text> ✔` and buffer is restored", async () => {
+	it("Tab back to a confirmed custom answer opens the editor with the saved text", async () => {
 		const tool = register();
 		const renderedAfterBack: string[][] = [];
-		const renderedOnOtherRow: string[][] = [];
+		const renderedAfterLeavingInput: string[][] = [];
 		const { custom } = driveCustom((c, done) => {
 			c.handleInput(KEY.DOWN); // → B
 			c.handleInput(KEY.DOWN); // → Type something. (kind:'other', inputMode)
@@ -647,21 +645,18 @@ describe("ask_user_question — multi-question tab cycling flow", () => {
 			c.handleInput("l");
 			c.handleInput("o");
 			c.handleInput(KEY.ENTER); // confirm "Hello" (kind:'custom') → auto-advance to Q2
-			c.handleInput(KEY.SHIFT_TAB); // ← back to Q1; cursor resets to row 0
+			c.handleInput(KEY.SHIFT_TAB); // ← back to the custom editor on Q1
 			renderedAfterBack.push(c.render(120));
-			c.handleInput(KEY.DOWN); // → B
-			c.handleInput(KEY.DOWN); // → Type something. (now active, input buffer restored)
-			renderedOnOtherRow.push(c.render(120));
+			c.handleInput(KEY.UP); // leave the editor without changing the answer
+			renderedAfterLeavingInput.push(c.render(120));
 			done({ answers: [], cancelled: true });
 		});
 		const ctx = { hasUI: true, ui: { custom } } as never;
 		await tool.execute?.("tc", twoParams as never, undefined as never, undefined as never, ctx);
 		const back = renderedAfterBack[0]!;
-		expect(back.some((l) => l.includes("Hello ✔"))).toBe(true);
-		expect(back.some((l) => l.includes("Type something."))).toBe(false);
-		expect(back.some((l) => l.includes("❯ 1. A"))).toBe(true);
-		const onOther = renderedOnOtherRow[0]!;
-		expect(onOther.some((l) => l.includes("Hello") && l.includes(CURSOR_MARKER))).toBe(true);
+		expect(back.some((l) => l.includes("❯ 3. Hello") && l.includes(CURSOR_MARKER))).toBe(true);
+		const afterLeavingInput = renderedAfterLeavingInput[0]!;
+		expect(afterLeavingInput.some((l) => l.includes("Hello ✔"))).toBe(true);
 	});
 
 	// Multi-select keeps its existing `[✔]` rendering — the new single-select marker must

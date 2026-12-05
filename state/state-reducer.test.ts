@@ -116,9 +116,9 @@ describe("reduce — tab_switch", () => {
 		]);
 	});
 
-	it("rehydrates the target question's custom draft without leaking the current tab", () => {
+	it("rehydrates a draft-only tab without moving focus into the editor", () => {
 		const questions = [makeQuestion(), makeQuestion()];
-		const ctx = makeCtx({ questions, itemsByTab: [itemsRegular, itemsRegular] });
+		const ctx = makeCtx({ questions, itemsByTab: [itemsWithOther, itemsWithOther] });
 		const state = makeState({
 			customDraftsByTab: new Map([
 				[0, "first"],
@@ -126,6 +126,7 @@ describe("reduce — tab_switch", () => {
 			]),
 		});
 		const r = reduce(state, { kind: "tab_switch", nextTab: 1 }, ctx);
+		expect(r.state).toMatchObject({ optionIndex: 0, inputMode: false });
 		expect(r.effects).toContainEqual({ kind: "set_input_buffer", value: "second" });
 	});
 
@@ -155,14 +156,25 @@ describe("reduce — tab_switch", () => {
 		expect(r.state.inputMode).toBe(false);
 	});
 
-	it("starts a custom-answered tab at row 0 outside input mode", () => {
+	it("focuses the editor and restores the text of a confirmed custom answer", () => {
 		const r = reduce(
 			answered({ kind: "custom", answer: "typed" }),
 			{ kind: "tab_switch", nextTab: 1 },
 			twoTabs(itemsWithOther),
 		);
-		expect(r.state.optionIndex).toBe(0);
-		expect(r.state.inputMode).toBe(false);
+		expect(r.state).toMatchObject({ optionIndex: 2, inputMode: true });
+		expect(r.effects).toContainEqual({ kind: "set_input_buffer", value: "typed" });
+	});
+
+	it.each(["edited draft", ""])("prefers draft %j without changing the confirmed custom answer", (draft) => {
+		const state = {
+			...answered({ kind: "custom", answer: "typed" }),
+			customDraftsByTab: new Map([[1, draft]]),
+		};
+		const r = reduce(state, { kind: "tab_switch", nextTab: 1 }, twoTabs(itemsWithOther));
+		expect(r.state).toMatchObject({ optionIndex: 2, inputMode: true });
+		expect(r.state.answers.get(1)).toEqual(state.answers.get(1));
+		expect(r.effects).toContainEqual({ kind: "set_input_buffer", value: draft });
 	});
 
 	it("falls back to row 0 when the saved option label is not in the list", () => {

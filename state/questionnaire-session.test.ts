@@ -9,12 +9,14 @@ import { QuestionnaireSession } from "./questionnaire-session.ts";
 
 const DOWN = "\x1b[B";
 const UP = "\x1b[A";
+const LEFT = "\x1b[D";
 const ENTER = "<ENTER>";
 const ESC = "\x1b";
 const CTRL_G = "\x07";
 const CTRL_U = "\x15";
 const SHIFT_ENTER = "\x1b\r";
 const TAB = "\t";
+const SHIFT_TAB = "\x1b[Z";
 
 const params: QuestionParams = {
 	questions: [
@@ -101,6 +103,17 @@ function focusCustomAnswer(session: QuestionnaireSession): void {
 }
 
 describe("QuestionnaireSession — custom-answer drafts", () => {
+	function revisitConfirmedCustomAnswer(text: string) {
+		const first = params.questions[0]!;
+		const made = makeSession({
+			params: { questions: [first, { ...first, question: "Next?", header: "Next" }] },
+		});
+		focusCustomAnswer(made.session);
+		made.session.dispatch(text);
+		made.session.dispatch(ENTER);
+		made.session.dispatch(SHIFT_TAB);
+		return made;
+	}
 	it("answers with a row's digit like Enter on it", () => {
 		const { session, done } = makeSession();
 		session.dispatch("2");
@@ -299,6 +312,60 @@ describe("QuestionnaireSession — custom-answer drafts", () => {
 
 		expect(done).toHaveBeenCalledWith({
 			answers: [expect.objectContaining({ kind: "custom", answer: "precious draft" })],
+			cancelled: false,
+		});
+	});
+
+	it("keeps the confirmed custom answer when returning and pressing Enter", () => {
+		const text = "Use the staging profile";
+		const { session, done } = revisitConfirmedCustomAnswer(text);
+		const focusedRow = session.component.render(120).find((line) => line.includes("❯"));
+
+		session.dispatch(ENTER); // keep the custom answer and advance
+		session.dispatch(ENTER); // answer the second question
+		session.dispatch(ENTER); // submit
+		expect(done).toHaveBeenCalledWith({
+			answers: [
+				expect.objectContaining({ questionIndex: 0, kind: "custom", answer: text }),
+				expect.objectContaining({ questionIndex: 1, kind: "option" }),
+			],
+			cancelled: false,
+		});
+		expect(focusedRow).toContain(text);
+	});
+
+	it("switches tabs from a restored editor and saves changes only as a draft", () => {
+		const { session, done } = revisitConfirmedCustomAnswer("staging");
+		session.dispatch(" profile");
+		session.dispatch(TAB);
+		expect(session.component.render(120).join("\n")).toContain("Next?");
+
+		session.dispatch(SHIFT_TAB);
+		const focusedRow = session.component.render(120).find((line) => line.includes("❯"));
+		expect(focusedRow).toContain("staging profile");
+
+		session.dispatch(SHIFT_TAB); // wrap to Submit without confirming the edit
+		session.dispatch(ENTER);
+		expect(done).toHaveBeenCalledWith({
+			answers: [expect.objectContaining({ questionIndex: 0, kind: "custom", answer: "staging" })],
+			cancelled: false,
+		});
+	});
+
+	it.each([
+		{ description: "edited text", keys: [LEFT, "-east"], kind: "custom", answer: "prod-east!" },
+		{ description: "a predefined option", keys: [UP], kind: "option", answer: "B" },
+	])("can explicitly confirm $description after returning to a custom answer", ({ keys, kind, answer }) => {
+		const { session, done } = revisitConfirmedCustomAnswer("prod!");
+		for (const key of keys) session.dispatch(key);
+		session.dispatch(ENTER); // confirm the change
+		session.dispatch(ENTER); // answer the second question
+		session.dispatch(ENTER); // submit
+		expect(done).toHaveBeenCalledWith({
+			answers: [
+				expect.objectContaining({ questionIndex: 0, kind, answer }),
+				expect.objectContaining({ questionIndex: 1, kind: "option" }),
+			],
 			cancelled: false,
 		});
 	});

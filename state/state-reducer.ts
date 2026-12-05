@@ -125,25 +125,30 @@ function withoutCustomDraft(state: QuestionnaireState, tab: number): ReadonlyMap
 	return drafts;
 }
 
-/**
- * Row focused on entering a tab: the chosen option, or Next for a multi-select answer, so a
- * stray Enter re-confirms the answer instead of replacing it with row 0. A custom answer
- * starts at row 0, since focusing its row would enter input mode.
- */
-function answeredRowIndex(answer: QuestionAnswer | undefined, items: readonly WrappingSelectItem[]): number {
+/** Restore focus to the saved answer so Enter does not replace it with row 0. */
+function answeredRowIndex(
+	answer: QuestionAnswer | undefined,
+	items: readonly WrappingSelectItem[],
+	isSingleSelect: boolean,
+): number {
 	let index = -1;
 	if (answer?.kind === "option") index = items.findIndex((i) => i.kind === "option" && i.label === answer.answer);
 	if (answer?.kind === "multi") index = items.findIndex((i) => i.kind === "next");
-	return Math.max(0, index);
+	if (answer?.kind === "custom" && isSingleSelect) index = items.findIndex((i) => i.kind === "other");
+	return index;
 }
 
 function switchTabResult(state: QuestionnaireState, nextTab: number, ctx: ApplyContext): ApplyResult {
 	const notesValue = notesValueFor(state, nextTab);
+	const question = ctx.questions[nextTab];
+	const items = ctx.itemsByTab[nextTab] ?? [];
+	const answeredIndex = answeredRowIndex(state.answers.get(nextTab), items, !!question && !question.multiSelect);
+	const answeredRow = items[answeredIndex];
 	const transitioned: QuestionnaireState = {
 		...state,
 		currentTab: nextTab,
-		optionIndex: answeredRowIndex(state.answers.get(nextTab), ctx.itemsByTab[nextTab] ?? []),
-		inputMode: false,
+		optionIndex: Math.max(0, answeredIndex),
+		inputMode: answeredRow ? ROW_INTENT_META[answeredRow.kind].activatesInputMode : false,
 		notesVisible: false,
 		submitChoiceIndex: 0,
 		multiSelectChecked: syncMultiSelectFromAnswers(state.answers, ctx.questions, nextTab),
@@ -224,7 +229,12 @@ const inputReplaceHandler: Handler<"input_replace"> = (state, action, _ctx) => (
 	effects: [{ kind: "set_input_buffer", value: action.value }],
 });
 
-const tabSwitchHandler: Handler<"tab_switch"> = (state, action, ctx) => switchTabResult(state, action.nextTab, ctx);
+const tabSwitchHandler: Handler<"tab_switch"> = (state, action, ctx) => {
+	const next = action.inputValue === undefined
+		? state
+		: { ...state, customDraftsByTab: setCustomDraft(state, state.currentTab, action.inputValue) };
+	return switchTabResult(next, action.nextTab, ctx);
+};
 
 const confirmHandler: Handler<"confirm"> = (state, action, ctx) => {
 	let answer = action.answer;
