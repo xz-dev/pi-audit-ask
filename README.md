@@ -2,7 +2,7 @@
 
 A [Pi](https://github.com/badlogic/pi-mono) extension that lets the model ask structured questions—after a private review removes questions you do not need to answer. It is an MIT-licensed fork of [rpiv-ask-user-question](https://github.com/juicesharp/rpiv-mono/tree/main/packages/rpiv-ask-user-question); import details are in [UPSTREAM.md](UPSTREAM.md).
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
 
 <div align="center">
   <img src="docs/cover.png" alt="A tabbed terminal questionnaire asking which development task is being planned, with numbered options and key hints" width="50%">
@@ -89,4 +89,4 @@ npm test
 
 ## License
 
-MIT. Copyright notices for juicesharp and xz-dev are in [LICENSE](LICENSE).
+Licensed under [AGPL-3.0-only](LICENSE). Code contributed before fb7f48e was released under the MIT License (see [LICENSE-MIT](LICENSE-MIT)); those notices are retained. Copyright notices for juicesharp and xz-dev are in [LICENSE-MIT](LICENSE-MIT).

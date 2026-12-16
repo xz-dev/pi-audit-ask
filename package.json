@@ -15,7 +15,7 @@
 		".": "./index.ts",
 		"./events": "./events.ts"
 	},
-	"license": "MIT",
+	"license": "AGPL-3.0-only",
 	"author": "xz-dev",
 	"repository": {
 		"type": "git",
@@ -44,7 +44,7 @@
 		"index.ts",
 		"presentation.ts",
 		"reconcile.ts",
-		"LICENSE",
+		"LICENSE", "LICENSE-MIT",
 		"UPSTREAM.md",
 		"locales/",
 		"docs/",
