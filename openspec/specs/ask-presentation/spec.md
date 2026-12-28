@@ -28,9 +28,19 @@ Ask SHALL publish one notification trigger per tool call after the first termina
 ### Requirement: Explain Ask progress and outcomes in the TUI
 Each active Ask call SHALL show its current phase in its own Ask card in the terminal conversation list, without duplicating it in a shared banner, footer, editor-adjacent widget, or separate conversation entry. The card SHALL distinguish active review, a retry that has actually started, preparation, and waiting for an answer. An active retry SHALL display the attempt number. Waiting SHALL begin only once the final questionnaire has been displayed and is answerable. Live content SHALL NOT expose candidate questions, private audit reasons, or audit tool traffic.
 
+During each review round, the card SHALL show the current attempt and limit, the stage and its round number and limit, the current action, and elapsed seconds for that action. The card SHALL refresh once per second and reset elapsed time when the action or round changes. This timer SHALL stop on cancellation or review completion. Evidence checks SHALL NOT advance the investigation round or identify individual tools.
+
 Ask SHALL show temporary notices for a hidden questionnaire overlay and for an external editor failure in that same card, without displacing the current phase. The card SHALL show the configured reopening shortcut while the overlay is hidden. An external editor failure SHALL leave the questionnaire answerable without losing the current draft.
 
 When a call ends, its card SHALL replace its live content with only the final receipt. Earlier phases and temporary notices SHALL NOT remain as separate transcript entries or appear when the conversation is revisited or reloaded. Receipts SHALL distinguish no questions needed, cancellation before display, audit failure, UI failure, and closing an already displayed questionnaire without an answer. Answer receipts SHALL continue to show only the relevant presented questions and user answers. A call's progress, notices, and completion SHALL NOT change another call's card.
+
+#### Scenario: Review changes action within a round
+- **WHEN** the model has taken five seconds to respond in investigation round four on attempt two, then evidence checks start
+- **THEN** the card changes from `Attempt 2/3 · Investigation 4/10 · Waiting for model reply · 5s` to `Attempt 2/3 · Investigation 4/10 · Checking evidence · 0s`.
+
+#### Scenario: Investigation ends without a verdict
+- **WHEN** the reviewer consumes the ten investigation rounds shared across attempts and enters the submission window
+- **THEN** the card shows `Submission 1/5` through at most `Submission 5/5` on the same attempt. If a new attempt starts with no investigation rounds left, it shows `Submission 1/1` instead of restarting either budget.
 
 #### Scenario: A slow review retries, then succeeds
 - **WHEN** the initial audit is pending, a second attempt starts, and the accepted verdict produces a questionnaire that takes time to load
