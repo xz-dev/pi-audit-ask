@@ -71,8 +71,10 @@ function fixture(
 	};
 	const handlers = new Map<string, (e: Event) => unknown>();
 	const onAttempt = vi.fn();
+	const onStep = vi.fn<NonNullable<ReviewInput["onStep"]>>();
 	const inputs = {
 		onAttempt,
+		onStep,
 		toolCallId: "parent-ask",
 		questions: Q,
 		signal: controller.signal,
@@ -128,6 +130,7 @@ function fixture(
 	return {
 		run: () => auditQuestionnaire(inputs),
 		onAttempt,
+		steps: () => onStep.mock.calls.map(([step]) => step),
 		entries: () => readdirSync(dir).sort(),
 		requests,
 		nested,
@@ -150,6 +153,15 @@ it("counts rounds across attempts, not helper calls, then exposes only the priva
 	expect(await h.run()).toMatchObject({ status: "reviewed", outcome: verdict });
 	expect(h.requests).toHaveLength(11);
 	expect(h.nested).toHaveBeenCalledTimes(18);
+	expect(h.steps().filter(step => step.round === 3)).toEqual([
+		{ attempt: 1, attemptLimit: 3, action: "model", round: 3, roundLimit: 10 },
+		{ attempt: 1, attemptLimit: 3, action: "evidence", round: 3, roundLimit: 10 },
+	]);
+	expect(h.steps().slice(-3)).toMatchObject([
+		{ attempt: 2, action: "model", round: 10, roundLimit: 10 },
+		{ attempt: 2, action: "evidence", round: 10, roundLimit: 10 },
+		{ attempt: 2, action: "verdict", round: 1, roundLimit: 5 },
+	]);
 	expect(new Set(h.requests.map((r) => r.options.sessionId)).size).toBe(2);
 	expect(h.requests[10].context.tools.map((t) => t.name)).toEqual([
 		"submit_question_audit",
@@ -274,6 +286,11 @@ it("uses the existing retry only after the five window rounds and never reopens 
 	expect(h.nested).toHaveBeenCalledTimes(10);
 	expect(h.requests.slice(10).every((r) => r.context.tools.length === 1)).toBe(true);
 	expect(h.requests).toHaveLength(17);
+	expect(h.steps().slice(-3)).toMatchObject([
+		{ attempt: 1, action: "verdict", round: 5, roundLimit: 5 },
+		{ attempt: 2, action: "verdict", round: 1, roundLimit: 1 },
+		{ attempt: 3, action: "verdict", round: 1, roundLimit: 1 },
+	]);
 	const original = h.requests[0].options.sessionId;
 	expect(h.requests.slice(0, 15).every((r) => r.options.sessionId === original)).toBe(true);
 	expect(h.requests.slice(15).every((r) => r.options.sessionId !== original)).toBe(true);

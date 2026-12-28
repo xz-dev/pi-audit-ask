@@ -129,8 +129,11 @@ const quote = s => `'${s.replaceAll("'", "'\\''")}'`;
 const raw = () => readFileSync(capture, "utf8");
 const screen = () => tm("capture-pane", "-t", "ask", "-p");
 async function phaseSnapshot(label) {
-	await until(() => screen().includes(label), label);
-	return { label, snapshot: screen() };
+	const snapshot = await until(() => {
+		const pane = screen();
+		return pane.includes(label) && pane;
+	}, label);
+	return { label, snapshot };
 }
 function assertCardPhase({ label, snapshot }) {
 	const lines = snapshot.split("\n").map(line => line.trim());
@@ -153,14 +156,16 @@ const stream = () => raw().replace(/\x1b\]([^\x07]*?)(?:\x07|\x1b\\)/g,
 const until = async (check, label) => {
 	const deadline = Date.now() + 18000;
 	while (Date.now() < deadline) {
-		if (check()) return;
+		const match = check();
+		if (match) return match;
 		await delay(50);
 	}
 	throw Error(`Missing ${label}:\n${screen().slice(-1800)}`);
 };
 let visibleFrameStart = 0;
 try {
-	const cmd = ["env", `HOME=${dir}`, `PI_CODING_AGENT_DIR=${agent}`,
+	// An update notice can scroll the Ask card out of the test viewport.
+	const cmd = ["env", "PI_OFFLINE=1", `HOME=${dir}`, `PI_CODING_AGENT_DIR=${agent}`,
 		...(checkEditorFailure ? [`VISUAL=${join(dir, "missing-editor")}`] : []), pi,
 		...(checkHistory ? ["--session-dir", join(dir, "sessions")] : ["--no-session"]),
 		"--no-extensions", "--no-skills", "--no-context-files", "--no-mcp",
@@ -192,12 +197,11 @@ try {
 		tm("resize-window", "-t", "ask", "-x", "112", "-y", "32");
 	}
 	if (checkStatus) {
-		const reviewing = await phaseSnapshot("Reviewing questions");
-		const retrying = await phaseSnapshot("Retrying review (2/3)");
-		const footer = [reviewing, retrying].filter(({ label, snapshot }) => snapshot.includes(`Ask: ${label}`));
-		assert.equal(footer.length, 0, `Found phases in the shared footer: ${footer.map(({ label }) => label).join(", ")}`);
-		assertCardPhase(reviewing);
-		assertCardPhase(retrying);
+		for (const counters of ["Attempt 1/3 · Investigation 1/10", "Attempt 2/3 · Investigation 2/10"]) {
+			const phase = await phaseSnapshot(`${counters} · Waiting for model reply`);
+			assertCardPhase(phase);
+			assert.match(phase.snapshot, /Waiting for model reply · \d+s/);
+		}
 	}
 	if (!early) {
 		await until(() => screen().includes(activeQuestion) && /1\. Alpha/.test(screen()), "answerable questionnaire");
@@ -280,7 +284,7 @@ try {
 		const answer = checkEditorFailure ? '"Draft kept"' : "Alpha";
 		const verifyReceipt = async () => {
 			await until(() => screen().includes(`✓ ${answer}`), "final Ask receipt");
-			assert.doesNotMatch(screen(), /Reviewing questions|Retrying review|Preparing questionnaire|Waiting for your answer|to reopen the questionnaire|External editor failed/);
+			assert.doesNotMatch(screen(), /Reviewing questions|Retrying review|Attempt \d+\/3|Preparing questionnaire|Waiting for your answer|to reopen the questionnaire|External editor failed/);
 		};
 		await verifyReceipt();
 		tm("new-window", "-t", "ask", "-n", "reopened", "-c", dir, [...cmd, "--continue"].map(quote).join(" "));

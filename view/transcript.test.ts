@@ -3,7 +3,7 @@ import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { makeTheme } from "@juicesharp/rpiv-test-utils";
 import { describe, expect, it } from "vitest";
 import type { QuestionAnswer, QuestionData, QuestionnaireResult, QuestionParams } from "../tool/types.ts";
-import { renderAskCall, renderAskResult } from "./transcript.ts";
+import { renderAskCall, renderAskProgress, renderAskResult } from "./transcript.ts";
 
 const theme = makeTheme() as unknown as Theme;
 const colored = makeTheme({ fg: (color, text) => `<${color}>${text}</${color}>` }) as unknown as Theme;
@@ -31,6 +31,13 @@ const result = (details: QuestionnaireResult, text = "envelope") => ({
 const collapsed = { expanded: false, isError: false };
 const lines = (args: QuestionParams | undefined, details: QuestionnaireResult, width = 100, opts = collapsed) =>
 	renderAskResult(result(details), args, theme, opts).render(width);
+
+it("keeps the current action and elapsed time visible on a narrow card", () => {
+	const text = "Attempt 2/3 · Investigation 4/10 · Waiting for model reply · 12s";
+	const lines = renderAskProgress({ content: [{ type: "text", text }] }, theme).render(36);
+	expect(lines.every(line => visibleWidth(line) <= 36)).toBe(true);
+	expect(lines.join(" ").replace(/\s+/g, " ")).toBe(text);
+});
 
 describe("renderAskCall", () => {
 	it("names the questions by header", () => {

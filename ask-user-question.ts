@@ -1,5 +1,6 @@
-import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, Theme } from "@earendil-works/pi-coding-agent";
-import { retainedQuestionsForOutcome, type ValidatedAuditOutcome } from "./audit/result.ts";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ReviewStep } from "./audit/index.ts";
+import { retainedQuestionsForOutcome } from "./audit/result.ts";
 import { isKeyRelease, isKeyRepeat, matchesKey, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
 import { type OpenQuestionnaire, registerAnswerChannel } from "./answer-channel.ts";
 import {
@@ -570,10 +571,39 @@ Use the optional \`preview\` field on options when presenting concrete artifacts
 
 Preview content is rendered as markdown in a monospace box. Multi-line text with newlines is supported. When any option has a preview, the UI switches to a side-by-side layout with a vertical option list on the left and preview on the right. Do not use previews for simple preference questions where labels and descriptions suffice. Note: previews are only supported for single-select questions (not multiSelect).`;
 
-export type ReviewAsk = (input: {
-	pi: ExtensionAPI; ctx: ExtensionToolContext; questions: QuestionData[]; signal?: AbortSignal; toolCallId: string;
-	onAttempt?: (attempt: number) => void;
-}) => Promise<{ status: "reviewed"; outcome: ValidatedAuditOutcome } | { status: "cancelled" } | { status: "failed"; message: string }>;
+export type ReviewAsk = typeof import("./audit/index.ts").auditQuestionnaire;
+
+function reviewProgress(phase: (label: string) => void, signal?: AbortSignal) {
+	let timer: ReturnType<typeof setInterval> | undefined;
+	let closed = false;
+	const stop = () => {
+		closed = true;
+		clearInterval(timer);
+		signal?.removeEventListener("abort", stop);
+	};
+	signal?.addEventListener("abort", stop, { once: true });
+	return {
+		stop,
+		onAttempt(attempt: number) {
+			if (closed || attempt === 1) return;
+			clearInterval(timer);
+			phase(t("status.retrying", "Retrying review ({attempt}/3)").replace("{attempt}", String(attempt)));
+		},
+		onStep({ attempt, attemptLimit, action, round, roundLimit }: ReviewStep) {
+			if (closed) return;
+			clearInterval(timer);
+			const stage = action === "verdict" ? t("status.submission", "Submission") : t("status.investigation", "Investigation");
+			const activity = action === "verdict" ? t("status.verdict", "Waiting for verdict")
+				: action === "evidence" ? t("status.evidence", "Checking evidence") : t("status.model", "Waiting for model reply");
+			const label = `${t("status.attempt", "Attempt")} ${attempt}/${attemptLimit} · ${stage} ${round}/${roundLimit} · ${activity}`;
+			const start = performance.now();
+			const tick = () => phase(`${label} · ${Math.round((performance.now() - start) / 1000)}s`);
+			timer = setInterval(tick, 1000);
+			timer.unref?.();
+			tick();
+		},
+	};
+}
 
 async function reviewAsk(input: Parameters<ReviewAsk>[0]): ReturnType<ReviewAsk> {
 	const { auditQuestionnaire } = await import("./audit/index.ts");
@@ -617,7 +647,8 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 				});
 			}
 
-			const isRpc = (ctx as { mode?: string }).mode === "rpc";
+			const mode = (ctx as { mode?: string }).mode;
+			const isRpc = mode === "rpc";
 			let finished = false;
 			let currentPhase = t("status.reviewing", "Reviewing questions");
 			const notices = new Map<string, string>();
@@ -638,15 +669,18 @@ export function registerAskUserQuestionTool(pi: ExtensionAPI, review: ReviewAsk 
 			try {
 				const noPresentation = { answers: [], cancelled: true, presentedQuestions: [] };
 				let decision: Awaited<ReturnType<ReviewAsk>>;
+				const progress = !isRpc && onUpdate ? reviewProgress(phase, signal) : undefined;
 				try {
 					decision = signal?.aborted ? { status: "cancelled" } : await review({
 						pi, ctx, questions: typed.questions, signal, toolCallId,
-						onAttempt: attempt => {
-							if (attempt > 1) phase(t("status.retrying", "Retrying review ({attempt}/3)").replace("{attempt}", String(attempt)));
-						},
+						onAttempt: progress?.onAttempt,
+						// A host without a declared mode may still fall back to RPC dialogs.
+						onStep: mode === "tui" ? progress?.onStep : undefined,
 					});
 				} catch {
 					decision = { status: "failed", message: "Private review could not finish" };
+				} finally {
+					progress?.stop();
 				}
 				if (signal?.aborted || decision.status === "cancelled") return buildToolResult("Ask review cancelled before publication.", {
 					...noPresentation, presentationOutcome: "cancelled_before_display",

@@ -44,6 +44,12 @@
 
   "status.blocked": "Waiting for your answer",
   "status.reviewing": "Reviewing questions",
+  "status.attempt": "Attempt",
+  "status.investigation": "Investigation",
+  "status.submission": "Submission",
+  "status.model": "Waiting for model reply",
+  "status.evidence": "Checking evidence",
+  "status.verdict": "Waiting for verdict",
   "status.retrying": "Retrying review ({attempt}/3)",
   "status.preparing": "Preparing questionnaire",
   "status.reopen": "{key} to reopen the questionnaire"

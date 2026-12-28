@@ -87,8 +87,8 @@ export function renderAskCall(args: QuestionParams | undefined, theme: Theme, st
 }
 
 export function renderAskProgress(result: ToolResultView, theme: Theme): Component {
-	return new WidthLines(() => result.content.flatMap((item) =>
-		item.type === "text" && item.text ? [theme.fg("dim", item.text)] : []));
+	return new WidthLines((width) => result.content.flatMap((item) =>
+		item.type === "text" && item.text ? hanging("", theme.fg("dim", item.text), width) : []));
 }
 
 /**

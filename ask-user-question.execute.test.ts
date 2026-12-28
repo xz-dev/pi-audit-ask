@@ -1,7 +1,7 @@
 import { createMockCtx, createMockPi, mockStdout } from "@juicesharp/rpiv-test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { BEL, registerAskUserQuestionTool as registerWithReview } from "./ask-user-question.ts";
-import { registerReviewedAsk as registerAskUserQuestionTool } from "./.test-fixtures/approved-ask.ts";
+import { keepAll, registerReviewedAsk as registerAskUserQuestionTool } from "./.test-fixtures/approved-ask.ts";
 import { MAX_QUESTIONS, type QuestionnaireResult } from "./tool/types.ts";
 
 type CustomFn = (...args: unknown[]) => Promise<unknown>;
@@ -296,16 +296,24 @@ describe("ask_user_question.execute — terminal attention", () => {
 		});
 	});
 
-	it.each(["rpc", "fallback"])("does not notify for %s dialogs", async (mode) => {
+	it.each(["rpc", undefined])("does not send timed review steps or notifications to dialog hosts (mode: %s)", async (mode) => {
 		const stdout = mockStdout(true);
 		try {
 			const emit = vi.fn();
 			const { pi, captured } = createMockPi({ events: { emit, on: vi.fn(() => () => {}) } });
-			registerAskUserQuestionTool(pi);
+			registerWithReview(pi, async input => {
+				input.onAttempt?.(2);
+				input.onStep?.({ attempt: 2, attemptLimit: 3, action: "model", round: 2, roundLimit: 10 });
+				return keepAll(input);
+			});
+			const update = vi.fn();
 			const select = vi.fn(async () => undefined);
 			const custom = vi.fn(async () => undefined);
-			const ctx = { ...createMockCtx({ hasUI: true, ui: { custom, select, input: vi.fn() } as never }), mode };
-			await captured.tools.get("ask_user_question")?.execute?.("tc", BASE_PARAMS as never, undefined, undefined, ctx as never);
+			const ctx = createMockCtx({ hasUI: true, mode, ui: { custom, select, input: vi.fn() } as never });
+			await captured.tools.get("ask_user_question")?.execute?.("tc", BASE_PARAMS as never, undefined, update, ctx);
+			expect(update.mock.calls.map(([partial]) => partial.content[0].text)).toEqual(mode === "rpc" ? [] : [
+				"Reviewing questions", "Retrying review (2/3)", "Preparing questionnaire",
+			]);
 			expect(select).toHaveBeenCalledOnce();
 			expect(custom).toHaveBeenCalledTimes(mode === "rpc" ? 0 : 1);
 			expect(emit.mock.calls.some(([name]) => name === "pi:semantic-hook:v1")).toBe(false);

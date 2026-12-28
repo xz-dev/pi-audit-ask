@@ -165,6 +165,36 @@ it("does not publish on failure, cancellation, or when the batch is entirely res
 	}
 });
 
+it("times each action separately and stops immediately when a pending review is cancelled", async () => {
+	const gate = Promise.withResolvers<{ status: "cancelled" }>();
+	let report: Parameters<ReviewAsk>[0]["onStep"];
+	const h = fixture(({ onStep }) => {
+		report = onStep;
+		return gate.promise;
+	}, "tui");
+	vi.useFakeTimers();
+	try {
+		const done = h.run();
+		const last = () => h.update.mock.lastCall?.[1].content[0].text;
+		const counters = { attempt: 2, attemptLimit: 3, round: 4, roundLimit: 10 };
+		report?.({ ...counters, action: "model" });
+		vi.advanceTimersByTime(5000);
+		expect(last()).toBe("Attempt 2/3 · Investigation 4/10 · Waiting for model reply · 5s");
+		report?.({ ...counters, action: "evidence" });
+		expect(last()).toBe("Attempt 2/3 · Investigation 4/10 · Checking evidence · 0s");
+		vi.advanceTimersByTime(2000);
+		expect(last()).toMatch(/Checking evidence · 2s$/);
+		report?.({ ...counters, action: "verdict", round: 1, roundLimit: 5 });
+		expect(last()).toBe("Attempt 2/3 · Submission 1/5 · Waiting for verdict · 0s");
+		h.abort.abort();
+		expect(vi.getTimerCount()).toBe(0);
+		gate.resolve({ status: "cancelled" });
+		await done;
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 it("a failed audit clears only its own review status while another call is still retrying", async () => {
 	const first = Promise.withResolvers<Awaited<ReturnType<ReviewAsk>>>();
 	const second = Promise.withResolvers<Awaited<ReturnType<ReviewAsk>>>();

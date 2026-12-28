@@ -54,6 +54,14 @@ const submit = {
 	}),
 };
 
+export interface ReviewStep {
+	attempt: number;
+	attemptLimit: number;
+	action: "model" | "evidence" | "verdict";
+	round: number;
+	roundLimit: number;
+}
+
 export interface ReviewInput {
 	pi: ExtensionAPI;
 	ctx: ExtensionToolContext;
@@ -61,6 +69,7 @@ export interface ReviewInput {
 	signal?: AbortSignal;
 	toolCallId: string;
 	onAttempt?: (attempt: number) => void;
+	onStep?: (step: ReviewStep) => void;
 }
 type ReviewResult =
 	| { status: "reviewed"; outcome: ValidatedAuditOutcome }
@@ -73,6 +82,7 @@ export async function auditQuestionnaire({
 	questions,
 	signal,
 	onAttempt,
+	onStep,
 }: ReviewInput): Promise<ReviewResult> {
 	const config = loadConfig();
 	const denied = new Set([
@@ -114,7 +124,11 @@ export async function auditQuestionnaire({
 			wholeAttemptLimit: REVIEW_ATTEMPTS,
 			...(signal ? { signal } : {}),
 			onProgress: ({ wholeAttempt }) => onAttempt?.(wholeAttempt),
-			async runAttempt(_attempt, rejection, finalization) {
+			async runAttempt(attempt, rejection, finalization) {
+				const report = (action: ReviewStep["action"], round: number, roundLimit: number) => {
+					try { onStep?.({ attempt, attemptLimit: REVIEW_ATTEMPTS, action, round, roundLimit }); }
+					catch { /* A display failure must not consume a review attempt. */ }
+				};
 				let child: ReturnType<typeof createPrivateFork>;
 				try {
 					anchor ??= captureAuditAnchor(ctx.sessionManager);
@@ -140,6 +154,7 @@ export async function auditQuestionnaire({
 					if (!terminal) {
 						remaining--;
 						didInvestigate = true;
+						report("model", INVESTIGATION_ROUNDS - remaining, INVESTIGATION_ROUNDS);
 					} else if (didInvestigate) {
 						window ??= finalization.open();
 						const round = window?.next();
@@ -150,6 +165,11 @@ export async function auditQuestionnaire({
 							schemaReminder: "Submit schemaVersion 1 and exactly one complete disposition per original question.",
 						});
 						child.appendMessage({ role: "user", content: feedback ? `${instruction}\n\n${feedback}` : instruction, timestamp: Date.now() });
+						// The shared finalization window enforces five rounds but only exposes the ordinal.
+						report("verdict", round, 5);
+					} else {
+						// A fresh child after investigation exhaustion gets one submission, not another window.
+						report("verdict", 1, 1);
 					}
 					const reply = await ctx.modelRegistry
 						.streamSimple(
@@ -198,6 +218,7 @@ export async function auditQuestionnaire({
 						return lastInvalid;
 					}
 					child.appendMessage(reply);
+					report("evidence", INVESTIGATION_ROUNDS - remaining, INVESTIGATION_ROUNDS);
 					for (const call of calls) {
 						signal?.throwIfAborted();
 						const response = await dispatch.run(true, () =>
