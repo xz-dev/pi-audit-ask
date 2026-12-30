@@ -3,6 +3,12 @@
 Where the questionnaire renders, what it degrades to, and what happens when it cannot
 render at all.
 
+## Before a question appears
+
+The reviewer checks the request, earlier answers, and relevant preferences. It skips settled questions and leaves reversible implementation details to Pi. If the review fails, Pi gets an error and no unreviewed dialog opens.
+
+The Ask card shows the current step, for example `Attempt 2/3 · Investigation 4/10 · Waiting for model reply · 5s`. The timer measures that step, not the whole review. Retries share ten investigation rounds. `Submission` means the reviewer is returning its decision. If questions remain, the card changes to `Preparing questionnaire`, then `Waiting for your answer`.
+
 ## Three environments
 
 | Environment | What the model sees | What you see |

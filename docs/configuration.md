@@ -117,7 +117,7 @@ Both values use the `collapseKey` grammar, except that a bare printable characte
 
 `auditPrompt` replaces only the reviewer's decision guidance. A non-empty string is used as written; the host still enforces the result schema, attempt limit, and tool boundary. An invalid value falls back to the built-in policy.
 
-`auditToolDenylist` accepts an array of tool names. Invalid entries are ignored. It cannot re-enable native `write`, native `edit`, or `ask_user_question`.
+`auditToolDenylist` accepts an array of tool names. Invalid entries are ignored. It cannot re-enable native `write`, native `edit`, or `ask_user_question`. The reviewer can use `bash` when Pi permits it. To exclude it from reviews, set `{"auditToolDenylist":["bash"]}`. The denylist is not a filesystem sandbox.
 
 ### `guidance.description`, `guidance.promptSnippet` and `guidance.promptGuidelines`
 
